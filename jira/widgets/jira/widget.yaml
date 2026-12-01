@@ -1,0 +1,5 @@
+id: jira
+title: Jira
+description: The Jira issues linked to the session, one browser tab per issue, signed in with the Browser widget's login.
+mcps: []
+skills: [using-jira, using-jira-cli]

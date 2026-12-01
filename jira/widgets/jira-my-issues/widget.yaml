@@ -1,0 +1,5 @@
+id: jira-my-issues
+title: Jira Board
+description: Your pinned Jira board in a browser, with Start Task Session for the issue you have open.
+mcps: []
+skills: [using-jira, using-jira-cli]
