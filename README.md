@@ -154,9 +154,17 @@ work42-plugins/
       review-pr.json        "Review this PR" create-intent (pr_url)
     skills/
       patrol42-reviewer/   Session skill: the AI Review explainer-artifact pass
-    Sources/
-      Plugin.swift         onCreate hook: resolve the PR, fetch + checkout,
-                            seed github/prs, link the review To-Do
+    extension/Sources/     runtime: extension (needs run-commands for git)
+      Extension.swift      the extension's @main: no widgets, the session hooks
+      Patrol42Hooks.swift  onCreate hook: resolve the PR, fetch + checkout,
+                            seed github/prs
+```
+
+patrol42's hook is also built and tested by this repository's `Package.swift`
+against the public SDK (the sibling `work42-sdk` checkout, or `WORK42_SDK_PATH`):
+
+```bash
+WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter Patrol42HooksTests
 ```
 
 ## Installing a plugin
