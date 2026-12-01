@@ -136,6 +136,11 @@ work42-plugins/
       using-jira/      Plugin-level skill: using both Jira widgets together
     tab-templates/
       jira-work.json       "Jira Work" template (UUID 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e)
+  task42/              Task session plugin bundle (runtime: extension, SDK 3.9.0; no commands)
+    plugin.yaml            file_access ~/.work42/artifacts (Spec artifact embeds)
+    workflows/task42.json      session-types/task.json      intents/new-task.json
+    extension/Sources/     the Spec, Subtasks, QA and Testing Plan widgets and the extension's @main
+    widgets/{spec,subtasks,qa,testing-plan}/   widget.yaml + SKILL.md
   linear42/            Linear-native task lifecycle (replaces task42): spec/testing plan as
                        Linear documents, subtasks as sub-issues, QA as comments; reuses the
                        github plugin's widget:github for code review; also the Product Shape session
@@ -188,6 +193,13 @@ firebase's four widgets (`firebase/extension/Sources`, runtime extension, SDK 3.
 
 ```bash
 WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter FirebaseTests
+```
+
+task42's four widgets (`task42/extension/Sources`, runtime extension, SDK 3.9.0: comments and per-person Approve Plan in
+the extension) are built and tested the same way (`Task42`, `Task42Tests`); they need an SDK checkout at 3.9.0 or later:
+
+```bash
+WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter Task42Tests
 ```
 
 ## Installing a plugin

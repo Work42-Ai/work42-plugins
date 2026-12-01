@@ -1,0 +1,5 @@
+id: spec
+title: Spec
+description: The task's spec (plan/spec) as a commentable markdown document with artifact embeds, and Approve Plan for the owner and reviewers.
+mcps: []
+skills: []

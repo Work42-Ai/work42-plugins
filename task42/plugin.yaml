@@ -1,13 +1,19 @@
 manifest_version: 2
 name: task42
-version: 1.0.2
+version: 1.1.0
 description: >
   The built-in Task session, extracted into a first-party plugin. Provides
   the task42 workflow (Planning -> In-Progress -> Testing -> Human Review ->
-  Done), the task session type, the spec/subtasks/qa/testing-plan widgets,
-  a "New Task" create-intent, and an onCreate hook that seeds the linked
-  To-Do. A reference conversion: declarative workflow + session type + intent
-  and a compiled session hook.
+  Done), the task session type, the spec/subtasks/qa/testing-plan widgets
+  and a "New Task" create-intent. The widgets run in the plugin's own
+  extension process (SDK 3.9.0): inline comments, dictation and shared
+  highlights on the Spec and Testing Plan, and Approve Plan per person
+  (owner and reviewers), behave as in process.
 author: work42
-sdk_version: 3.0.0
+sdk_version: 3.9.0
+runtime: extension
+extension_bundle_id: com.work42.task42.extension
+file_access:
+  - path: ~/.work42/artifacts
+    mode: read-write
 requires: [github]

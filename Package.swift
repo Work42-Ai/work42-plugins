@@ -31,20 +31,9 @@ let package = Package(
                 // jira ships no compiled LinkSupport any more: its extension compiles at install time, and its widgets
                 // (link pattern included) are built below as `JiraWidgets` when the SDK is present.
                 "jira",
-                "task42/README.md",
-                "task42/plugin.yaml",
-                "task42/workflows/task42.json",
-                "task42/session-types/task.json",
-                "task42/intents/new-task.json",
-                "task42/Sources/Plugin.swift",
-                "task42/widgets/spec/SKILL.md",
-                "task42/widgets/spec/Sources/Widget.swift",
-                "task42/widgets/subtasks/SKILL.md",
-                "task42/widgets/subtasks/Sources/Widget.swift",
-                "task42/widgets/qa/SKILL.md",
-                "task42/widgets/qa/Sources/Widget.swift",
-                "task42/widgets/testing-plan/SKILL.md",
-                "task42/widgets/testing-plan/Sources/Widget.swift",
+                // task42 ships no compiled LinkSupport either: its extension compiles at install time, and its widgets are
+                // built below as `Task42` when the SDK is present.
+                "task42",
                 // linear42 ships no compiled LinkSupport either: its Plugin.swift
                 // and widgets compile at install time.
                 "linear42",
@@ -71,7 +60,7 @@ let package = Package(
     ]
 )
 
-// patrol42's onCreate hook, figma's widget, jira's two widgets, github's two widgets and firebase's four widgets (`<plugin>/extension/Sources`, minus `Extension.swift`, the extension's
+// patrol42's onCreate hook, figma's widget, jira's two widgets, github's two widgets, firebase's four widgets and task42's four widgets (`<plugin>/extension/Sources`, minus `Extension.swift`, the extension's
 // `@main`, which needs ExtensionKit) built against the public SDK's Work42PluginKit: their tests, and the compat check that
 // they compile against the SDK checkout. `WORK42_SDK_PATH` selects the checkout; otherwise the sibling `work42-sdk` next to this repository is
 // used. Without one these targets do not exist and nothing new is resolved.
@@ -186,6 +175,27 @@ if hasSDK {
                 .product(name: "Work42Extension", package: "Work42Extension"),
             ],
             path: "Tests/FirebaseTests",
+            swiftSettings: pluginSettings
+        ),
+        .target(
+            name: "Task42",
+            dependencies: [
+                .product(name: "Work42PluginKit", package: "Work42PluginKit"),
+                .product(name: "Work42UI", package: "Work42UI"),
+            ],
+            path: "task42/extension/Sources",
+            exclude: ["Extension.swift"],
+            swiftSettings: pluginSettings
+        ),
+        .testTarget(
+            name: "Task42Tests",
+            dependencies: [
+                "Task42",
+                .product(name: "Work42PluginKit", package: "Work42PluginKit"),
+                // The handshake description Work42 reads from the extension (intents with audience and per-viewer state).
+                .product(name: "Work42Extension", package: "Work42Extension"),
+            ],
+            path: "Tests/Task42Tests",
             swiftSettings: pluginSettings
         ),
     ]
