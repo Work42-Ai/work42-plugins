@@ -1,6 +1,6 @@
 manifest_version: 2
 name: figma
-version: 1.0.4
+version: 1.1.0
 description: >
   Figma integration for Work42. Provides the Figma file browser widget (one tab
   per attached figma.com link, sharing the "browser" cookie jar) plus a
@@ -13,6 +13,10 @@ description: >
   work42 does NOT inject a Figma MCP: Figma's MCP is restricted to clients on
   Figma's approved MCP Catalog, so the agent (e.g. Claude, an approved client)
   connects it via its own connector settings instead.
+  The widget runs in the plugin's own extension process; Work42 draws its browser
+  (SDK 3.8.0). It needs no permissions and no file access.
 author: work42
-sdk_version: 3.0.0
+sdk_version: 3.8.0
+runtime: extension
+extension_bundle_id: com.work42.figma.extension
 requires: []

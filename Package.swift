@@ -32,13 +32,6 @@ let package = Package(
                 "jira/widgets/jira/SKILL.md",
                 "jira/widgets/jira/Sources/Widget.swift",
                 "jira/widgets/jira-my-issues",
-                "figma/README.md",
-                "figma/THIRD_PARTY_NOTICES.md",
-                "figma/plugin.yaml",
-                "figma/skills",
-                "figma/tab-templates",
-                "figma/widgets/figma/SKILL.md",
-                "figma/widgets/figma/Sources/Widget.swift",
                 "task42/README.md",
                 "task42/plugin.yaml",
                 "task42/workflows/task42.json",
@@ -60,6 +53,9 @@ let package = Package(
                 // plugin's widget) — its extension compiles at install time, and
                 // its hook is built below as `Patrol42Hooks` when the SDK is present.
                 "patrol42",
+                // figma ships no compiled LinkSupport either: its extension compiles at install time, and its widget is
+                // built below as `Figma` when the SDK is present.
+                "figma",
             ],
             sources: [
                 "github/widgets/github/Sources/GitHubLinkSupport.swift",
@@ -74,9 +70,9 @@ let package = Package(
     ]
 )
 
-// patrol42's onCreate hook (patrol42/extension/Sources, minus `Extension.swift`, the extension's `@main`, which needs
-// ExtensionKit) built against the public SDK's Work42PluginKit: its tests, and the compat check that it compiles against
-// the SDK checkout. `WORK42_SDK_PATH` selects the checkout; otherwise the sibling `work42-sdk` next to this repository is
+// patrol42's onCreate hook and figma's widget (`<plugin>/extension/Sources`, minus `Extension.swift`, the extension's
+// `@main`, which needs ExtensionKit) built against the public SDK's Work42PluginKit: their tests, and the compat check that
+// they compile against the SDK checkout. `WORK42_SDK_PATH` selects the checkout; otherwise the sibling `work42-sdk` next to this repository is
 // used. Without one these targets do not exist and nothing new is resolved.
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let work42SDKRoot = ProcessInfo.processInfo.environment["WORK42_SDK_PATH"]
@@ -94,6 +90,7 @@ if hasSDK {
     package.dependencies += [
         .package(path: "\(work42SDKRoot)/Work42PluginKit"),
         .package(path: "\(work42SDKRoot)/Work42UI"),
+        .package(path: "\(work42SDKRoot)/Work42Extension"),
     ]
     package.targets += [
         .target(
@@ -107,6 +104,28 @@ if hasSDK {
             name: "Patrol42HooksTests",
             dependencies: ["Patrol42Hooks", .product(name: "Work42PluginKit", package: "Work42PluginKit")],
             path: "Tests/Patrol42HooksTests",
+            swiftSettings: pluginSettings
+        ),
+        .target(
+            name: "Figma",
+            // Work42UI too: the widget's views use its tokens (`DT`) and `BrowserTab`, which Work42PluginKit re-exports.
+            dependencies: [
+                .product(name: "Work42PluginKit", package: "Work42PluginKit"),
+                .product(name: "Work42UI", package: "Work42UI"),
+            ],
+            path: "figma/extension/Sources",
+            exclude: ["Extension.swift"],
+            swiftSettings: pluginSettings
+        ),
+        .testTarget(
+            name: "FigmaTests",
+            dependencies: [
+                "Figma",
+                .product(name: "Work42PluginKit", package: "Work42PluginKit"),
+                // The handshake description Work42 reads from the extension (hostBrowser, link intents).
+                .product(name: "Work42Extension", package: "Work42Extension"),
+            ],
+            path: "Tests/FigmaTests",
             swiftSettings: pluginSettings
         ),
     ]
