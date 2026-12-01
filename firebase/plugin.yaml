@@ -1,6 +1,6 @@
 manifest_version: 2
 name: firebase
-version: 0.3.0
+version: 0.4.0
 description: >
   Firebase Console widgets for Work42: Authentication, Analytics, Firestore and Crashlytics, each its own
   widget with its official Firebase icon, showing that product's live Console pages with one browser tab per
@@ -9,9 +9,9 @@ description: >
   widget. Firebase Console links open the matching widget on the right project tab. Each widget brings a
   using-firebase index, a setup skill, and its product's skill describing what the Firebase CLI can and
   cannot do for it. The widgets run in the plugin's own extension process; Work42 draws their browsers, signed in with
-  the Browser widget's login (SDK 3.8.0).
+  the Browser widget's login, and a Console link of the same project and product stays in its tab (SDK 3.9.0).
 author: work42
-sdk_version: 3.8.0
+sdk_version: 3.9.0
 runtime: extension
 extension_bundle_id: com.work42.firebase.extension
 file_access:

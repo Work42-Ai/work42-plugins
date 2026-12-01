@@ -13,7 +13,7 @@ product's live Firebase Console pages, one browser tab per project:
 Other Firebase products are not part of this release. The plugin adds no session type and no standalone project
 picker: open any of the widgets from a session's `+ Widget` menu and place them wherever you like.
 
-The widgets run in the plugin's own extension process (`runtime: extension`, SDK 3.8.0). Work42 draws each widget's
+The widgets run in the plugin's own extension process (`runtime: extension`, SDK 3.9.0). Work42 draws each widget's
 browser itself (`Work42HostBrowserWidget`): every widget instance has its own tabs, signed in with the Browser
 widget's login. The extension is sandboxed: plugin.yaml grants it `~/.work42/firebase` (`file_access`, read-write)
 for the shared project list, and it asks for **Run commands** the first time the Projects window lists projects with
@@ -64,7 +64,10 @@ Authentication, `analytics…` Analytics, `firestore…` Firestore, `crashlytics
 `/u/<n>/` account prefix). The widget selects that project's tab and shows the exact page. A link to a project
 that isn't in your list opens a **temporary** tab in that widget only; it is never saved and disappears when
 closed. Links for other Firebase products (Storage, Hosting, …) still open in the Browser. A link inside a
-widget's page to another page of the same project and product navigates in place.
+widget's page to another page of the same project and product navigates in place: Work42 asks the extension
+(`extension.isSamePage`, SDK 3.9.0) and opens a new tab when no answer comes within 300 ms. A link to another
+product or project opens its own tab. Comments on a highlight in a widget's page get the page-title label (the
+widgets have no selection resolver).
 
 ## Two sign-ins
 
@@ -96,7 +99,7 @@ snippet in the skills is run against real config files by them too.
 
 ```
 firebase/
-  plugin.yaml                   runtime: extension, SDK 3.8.0, file_access ~/.work42/firebase, run-commands
+  plugin.yaml                   runtime: extension, SDK 3.9.0, file_access ~/.work42/firebase, run-commands
   extension/Sources/            one extension module for all four widgets
     Extension.swift               the extension's @main: one ExtensionWidgetFactory per product
     FirebaseConsoleWidget.swift   the widget: tabs, Projects button, links (Work42HostBrowserWidget)

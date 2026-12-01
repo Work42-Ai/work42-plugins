@@ -117,7 +117,7 @@ strings used in session tab state.
 ```
 work42-plugins/
   github/              GitHub plugin bundle
-    plugin.yaml            runtime: extension, SDK 3.8.0 (needs run-commands for gh and git)
+    plugin.yaml            runtime: extension, SDK 3.9.0 (needs run-commands for gh and git)
     extension/Sources/     the two widgets (Work42HostBrowserWidget), the link support and the extension's @main
     widgets/
       github/          GitHub PR browser widget (widget.yaml + SKILL.md)
@@ -181,15 +181,16 @@ jira's widgets are built and tested the same way (`JiraWidgets`, `JiraWidgetsTes
 WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter JiraWidgetsTests
 ```
 
-So are github's (`GitHub`, `GitHubTests`). Its link support (`GitHubLinkSupport.swift`) is compiled once, in
-`PluginLinkSupport`, so `PluginLinkSupportTests` also run without an SDK checkout:
+So are github's (`GitHub`, `GitHubTests`; SDK 3.9.0: the PR browser's comment label and same-PR links in the
+extension, so they need an SDK checkout at 3.9.0 or later). Its link support (`GitHubLinkSupport.swift`) is compiled
+once, in `PluginLinkSupport`, so `PluginLinkSupportTests` also run without an SDK checkout:
 
 ```bash
 WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter GitHubTests
 ```
 
-firebase's four widgets (`firebase/extension/Sources`, runtime extension, SDK 3.8.0) are built and tested the same way
-(`Firebase`, `FirebaseTests`):
+firebase's four widgets (`firebase/extension/Sources`, runtime extension, SDK 3.9.0: same-page Console links in the
+extension) are built and tested the same way (`Firebase`, `FirebaseTests`); they need an SDK checkout at 3.9.0 or later:
 
 ```bash
 WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter FirebaseTests
