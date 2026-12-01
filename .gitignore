@@ -6,6 +6,7 @@ widget.yaml
 !github/widgets/*/widget.yaml
 !firebase/widgets/*/widget.yaml
 !task42/widgets/*/widget.yaml
+!linear42/widgets/*/widget.yaml
 .DS_Store
 .build/
 *.profraw

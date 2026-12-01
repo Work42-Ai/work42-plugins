@@ -1,8 +1,9 @@
-// Widget.swift — linear42's QA Report widget.
+// LinearQAWidget.swift — linear42's QA Report widget, on the extension runtime (WOR-926).
 //
 // Renders the QA reports as the Linear Documents QA published for the session's issues (`qa/docs`), one tab
 // per document, in a BrowserSurface on the user's linear.app login. Read-only: QA authors the documents with
-// `publish-doc.py --kind qa` and records them.
+// `publish-doc.py --kind qa` and records them. Work42 draws the browser (`Work42HostBrowserWidget`, spot
+// "main"); "No QA report yet" replaces the surface.
 //
 // STORAGE (read only):
 //   linear/issue_keys   — the attached issue keys (tab order).
@@ -13,23 +14,15 @@ import Observation
 import SwiftUI
 import Work42PluginKit
 
-/// A Linear document reference: `{slug,url}`.
-struct LinearDocRef: Equatable, Sendable {
-    var slug: String
-    var url: URL
-
-    init?(_ value: WidgetJSONValue?) {
-        guard case .object(let o)? = value,
-              case .string(let raw)? = o["url"], let url = URL(string: raw)
-        else { return nil }
-        self.url = url
-        if case .string(let slug)? = o["slug"] { self.slug = slug } else { self.slug = "" }
-    }
-}
-
 @Observable
 @MainActor
-final class LinearQAWidget: Work42Widget, Work42BrowserBacked {
+final class LinearQAWidget: Work42Widget, Work42HostBrowserWidget {
+
+    /// Work42 draws this widget's browser: one spot ("main"), the Browser widget's login ("browser").
+    static var hostBrowser: HostBrowserDeclaration { HostBrowserDeclaration() }
+
+    /// The `BrowserSurface` cache key, and the spot id Work42 fills (`hostBrowser.spotIDs`).
+    static let browserCacheKey = "main"
 
     let id = "linear-qa"
     let title = "QA Report Document"
@@ -150,7 +143,7 @@ final class LinearQAWidget: Work42Widget, Work42BrowserBacked {
         browserTask = nil
         pendingTabsCall?.cancel()
         pendingTabsCall = nil
-        BrowserSurfaceCache.shared.teardown(key: id)
+        BrowserSurfaceCache.shared.teardown(key: Self.browserCacheKey)
     }
 
     /// Hears the tab bar through services.browser. Documents come from `qa/docs`, so "+" has nothing to add; "×" brings a stored
@@ -184,7 +177,7 @@ final class LinearQAWidget: Work42Widget, Work42BrowserBacked {
                 title: "QA Report Document",
                 icon: "checkmark.seal"
             ),
-            cacheKey: id
+            cacheKey: Self.browserCacheKey
         )
     }
 
@@ -229,16 +222,4 @@ private struct LinearQAView: View {
             }
         }
     }
-}
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(LinearQAWidget())
-    }
-    return result
 }

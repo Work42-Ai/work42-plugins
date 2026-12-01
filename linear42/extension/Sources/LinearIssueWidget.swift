@@ -1,9 +1,14 @@
-// Widget.swift — linear42's Issue widget.
+// LinearIssueWidget.swift — linear42's Issue widget, on the extension runtime (WOR-926).
 //
 // Renders the Linear issue(s) attached to this session in a BrowserSurface with ONE TAB PER ISSUE (the
 // user's normal linear.app web login; no token handling in Swift). Sub-issues and comments are visible
 // natively on that page. An issue link handed over by Open Link that isn't attached opens as a temporary
 // tab with an "Attach WOR-9 to this session?" bar; closing an attached tab asks before detaching it.
+//
+// Work42 draws the browser (`Work42HostBrowserWidget`, spot "main") stacked OVER the extension's scene at
+// the BrowserSurface's frame, so nothing is drawn over the surface: the CLI notice and the "Attach?" bar
+// sit above it, the detach confirmation is an alert, and the Attach form / "not found" / config notice
+// replace the surface (no spot: Work42 hides the browser and keeps its tabs).
 //
 //   UNBOUND — Attach form: paste a key (WOR-123) or an issue URL.
 //   BOUND   — BrowserSurface with a tab per attached issue, plus notice bars for CLI problems.
@@ -52,7 +57,13 @@ struct LinearIssueSnapshot: Equatable, Sendable {
 
 @Observable
 @MainActor
-final class LinearIssueWidget: Work42Widget, Work42BrowserBacked {
+final class LinearIssueWidget: Work42Widget, Work42HostBrowserWidget {
+
+    /// Work42 draws this widget's browser: one spot ("main"), the Browser widget's login ("browser").
+    static var hostBrowser: HostBrowserDeclaration { HostBrowserDeclaration() }
+
+    /// The `BrowserSurface` cache key, and the spot id Work42 fills (`hostBrowser.spotIDs`).
+    static let browserCacheKey = "main"
 
     // MARK: Work42Widget conformance
 
@@ -119,7 +130,7 @@ final class LinearIssueWidget: Work42Widget, Work42BrowserBacked {
         pendingTabsCall = nil
         browserState = BrowserTabsState()
         isLoading = false
-        BrowserSurfaceCache.shared.teardown(key: id)
+        BrowserSurfaceCache.shared.teardown(key: Self.browserCacheKey)
     }
 
     /// Follows the widget's own browser: its state, and the tab bar. The "+" has nothing to add (issues attach from Open Link or
@@ -163,7 +174,7 @@ final class LinearIssueWidget: Work42Widget, Work42BrowserBacked {
                 title: "Issue Details",
                 icon: "list.bullet.rectangle"
             ),
-            cacheKey: id
+            cacheKey: Self.browserCacheKey
         )
     }
 
@@ -578,22 +589,4 @@ private struct LinearAttachForm: View {
             }
         }
     }
-}
-
-// MARK: - Widget entry-point ABI
-
-// The two @_cdecl symbols the app's dlopen/dlsym loader expects.
-// `nonisolated(unsafe)` local is required because MainActor.assumeIsolated
-// cannot return an UnsafeMutableRawPointer directly (not Sendable).
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(LinearIssueWidget())
-    }
-    return result
 }

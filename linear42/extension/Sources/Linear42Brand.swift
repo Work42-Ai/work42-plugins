@@ -1,7 +1,6 @@
 // Linear42Brand.swift — Linear's logo, embedded so widgets and header chips can show it with no
 // network and no bundle resources (the same approach as the Jira and GitHub widgets' marks).
-// Foundation only, and byte-identical in all four linear42 widgets (Tests/LogicTests/run.sh fails
-// on drift).
+// Foundation only (Tests/LogicTests compiles it standalone); shared by the five widgets of the extension.
 //
 // Source: the official mark from Linear's brand kit,
 // https://static.linear.app/design-assets/Linear-Brand-Assets.zip (logo-light.png / logo-dark.png),
