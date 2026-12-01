@@ -35,7 +35,7 @@ plugin is installed. Install the required ones first:
 | Plugin | `requires` | Notes |
 |--------|------------|-------|
 | `github` | – | needs the `gh` CLI signed in (`brew install gh`, `gh auth login`) |
-| `jira`, `figma`, `flow42` | – | |
+| `jira`, `figma` | – | |
 | `task42` | `github` | task lifecycle session type |
 | `linear42` | `github`, `figma` | needs the `linear` CLI (`brew install schpet/tap/linear`, `linear auth login`) and `~/.config/linear42/config.json` |
 | `patrol42` | `github` | code-review session type |
