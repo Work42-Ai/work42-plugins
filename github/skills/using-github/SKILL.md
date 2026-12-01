@@ -117,8 +117,8 @@ task42 storage set <task-id> github/prs \
 
 ## [system event] delivery
 
-The `github` widget delivers PR activity as `[system event]`s using
-`task42 event` (task / code-review sessions). Each
+PR activity from the `github` widget arrives in the session as `[system event]`
+messages (task / code-review sessions). Each
 event carries a fingerprint so `pending_updates` deduplicates repeat deliveries
 automatically — even across widget restarts and app relaunches.
 

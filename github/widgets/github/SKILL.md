@@ -7,8 +7,8 @@ description: |
   session's storage namespace: github/prs (JSON array of {url, status,
   merged_at}). Use `task42 storage set <id> github/prs '<json>'` on a task,
   to attach
-  PRs without the widget open. The widget delivers PR activity as
-  `[system event]`s via `task42 event`. The widget comes with the `github`
+  PRs without the widget open. PR activity arrives in the session as
+  `[system event]` messages. The widget comes with the `github`
   plugin (added with `work42 plugin install`); it is not bundled with the app.
 ---
 
@@ -36,8 +36,8 @@ The `github` pre-built widget is a BrowserSurface-based multi-tab view that:
   The view (`activate`) handles browser model, selection state, and
   `BrowserSurfaceCache` teardown only; it refreshes its PR tabs from storage on
   each `activate` call (`loadAndSyncPRs`).
-- Delivers new PR activity as fingerprinted `[system event]`s via `task42 event`
-  (task / code-review sessions).
+- Delivers new PR activity into the session as fingerprinted `[system event]`
+  messages (task / code-review sessions).
 - Provides an **empty-state form** for paste-URL attach and a **+ button** for
   subsequent attaches when one or more tabs are already open.
 - Updates `status` and `merged_at` fields in `github/prs` automatically when a
@@ -84,7 +84,7 @@ task42 storage get <task-id> github/prs | jq '[.[] | select(.status != "merged")
 
 ## Events delivered
 
-The widget delivers the following `[system event]`s via `task42 event` (task
+The following arrive in the session as `[system event]` messages (task
 sessions) — same fingerprint scheme,
 same dedup ledger, whichever session kind the widget is hosted in. Every
 event carries a **fingerprint** so `pending_updates` deduplicates repeat
@@ -111,13 +111,13 @@ prevents re-delivery on tasks that were previously tracked by that service.
 ### Baseline seeding
 
 On the **first observation** of a PR by a fresh agent instance, the agent
-computes the current fingerprint set and stores it in memory WITHOUT calling
-`task42 event`. This suppresses delivery of events that already happened before
+computes the current fingerprint set and stores it in memory WITHOUT delivering
+any event. This suppresses delivery of events that already happened before
 the agent was started on this session.
 
 Stopping and restarting the agent (dormancy expiry + session becoming alive
 again, layout removal + re-add, or `work42 widget reload`) resets the in-memory
-baseline. Since `task42 event` uses `ON CONFLICT DO NOTHING`, events that were
+baseline. Since events are deduplicated by fingerprint, events that were
 delivered during a previous agent run will not be re-delivered; events that were
 only baseline-seeded may fire on the next start.
 
