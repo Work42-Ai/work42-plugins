@@ -25,7 +25,15 @@ nonisolated final class ScriptedShell: WidgetShellService, @unchecked Sendable {
     }
 }
 
-/// Session storage by "namespace/key", with per-person values. Plain writes land in `namespace`.
+/// Who Work42 runs a call as: set by the host's `runAs` around a call made during a press, as Work42 sets
+/// `IntentCallerContext`. Nil: the Mac's own person.
+nonisolated enum PressingPerson {
+    @TaskLocal static var id: String?
+    static var current: String { id ?? "mac" }
+}
+
+/// Session storage by "namespace/key", with per-person values by "<person>/<key>", written for whoever the call runs as
+/// (`PressingPerson`). Plain writes land in `namespace`.
 nonisolated final class MemoryStorage: WidgetStorageService, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: WidgetJSONValue]
@@ -39,21 +47,34 @@ nonisolated final class MemoryStorage: WidgetStorageService, @unchecked Sendable
 
     func value(_ address: String) -> WidgetJSONValue? { lock.withLock { values[address] } }
     func put(_ address: String, _ value: WidgetJSONValue?) { lock.withLock { values[address] = value } }
+    /// "<person>/<key>" of every per-person value.
     var personKeys: [String] { lock.withLock { personValues.keys.sorted() } }
 
     func get(namespace: String, key: String) async throws -> WidgetJSONValue? { lock.withLock { values["\(namespace)/\(key)"] } }
     func list(namespace: String) async throws -> [String: WidgetJSONValue] { [:] }
     func set(key: String, value: WidgetJSONValue) async throws { put("\(namespace)/\(key)", value) }
     func delete(key: String) async throws { put("\(namespace)/\(key)", nil) }
-    func setPerson(key: String, value: WidgetJSONValue) async throws { lock.withLock { personValues[key] = value } }
-    func deletePerson(key: String) async throws { lock.withLock { personValues[key] = nil } }
-    func people(key: String) async throws -> [String: WidgetJSONValue] { [:] }
+    func setPerson(key: String, value: WidgetJSONValue) async throws {
+        let who = PressingPerson.current
+        lock.withLock { personValues["\(who)/\(key)"] = value }
+    }
+    func deletePerson(key: String) async throws {
+        let who = PressingPerson.current
+        lock.withLock { personValues["\(who)/\(key)"] = nil }
+    }
+    func people(key: String) async throws -> [String: WidgetJSONValue] {
+        lock.withLock {
+            Dictionary(uniqueKeysWithValues: personValues.compactMap { entry in
+                entry.key.hasSuffix("/\(key)") ? (String(entry.key.dropLast(key.count + 1)), entry.value) : nil
+            })
+        }
+    }
 }
 
-/// The `work42-session` tools as the agent and the Spec widget call them: records every call, applies storage_set /
-/// storage_delete to `storage`, and answers session_show with `sessionShow`.
+/// The `work42-session` tools as the agent and the Spec widget call them: records every call (and who it ran as), applies
+/// storage_set / storage_delete to `storage`, and answers session_show with `sessionShow`.
 nonisolated final class RecordingTools: WidgetToolService, @unchecked Sendable {
-    struct Call { let server: String; let tool: String; let arguments: [String: WidgetJSONValue] }
+    struct Call { let server: String; let tool: String; let arguments: [String: WidgetJSONValue]; var person = "mac" }
     private let lock = NSLock()
     private var log: [Call] = []
     private let storage: MemoryStorage?
@@ -70,7 +91,8 @@ nonisolated final class RecordingTools: WidgetToolService, @unchecked Sendable {
 
     func call(server: String, tool: String, arguments: [String: WidgetJSONValue],
               session: String?) async throws -> WidgetJSONValue {
-        lock.withLock { log.append(Call(server: server, tool: tool, arguments: arguments)) }
+        let who = PressingPerson.current
+        lock.withLock { log.append(Call(server: server, tool: tool, arguments: arguments, person: who)) }
         if case .string(let address)? = arguments["key"] {
             if tool == "storage_set" { storage?.put(address, arguments["value"]) }
             if tool == "storage_delete" { storage?.put(address, nil) }
@@ -240,16 +262,224 @@ struct LinearExtensionTests {
     }
 }
 
-// MARK: - Approve Plan out of process (until WOR-936)
+// MARK: - Approve Plan across the extension boundary (SDK 3.9.0)
+
+private let owner = WidgetCollaborator(id: "yan", displayName: "Yan", role: .owner)
+private let reviewer = WidgetCollaborator(id: "rev", displayName: "Rev", role: .member, workflowRoles: ["reviewer"])
+private let member = WidgetCollaborator(id: "mem", displayName: "Mem", role: .member)
+private let agent = WidgetCollaborator(id: "agent:claude", displayName: "Claude", kind: .agent)
+
+/// Work42 and linear42's extension over memory, as the 3.9.0 app runs them: the SDK's real host link and extension runtime,
+/// with the Spec widget's session services attached on the host side. `runAs` runs a call stamped with a press's token as the
+/// person Work42 issued it for (`people`), as the app does with `IntentCallerContext`.
+@MainActor
+final class LinearSpecLink {
+    let link: ExtensionHostLink
+    let runtime: Work42ExtensionRuntime
+    var people: [UUID: String] = [:]
+    /// The calls `runAs` ran as someone: (call name, person).
+    var ranAs: [(call: String, person: String)] = []
+    var events: [ExtensionWidgetEvent] = []
+
+    init(widget: LinearSpecWidget, storage: MemoryStorage, tools: RecordingTools) {
+        let runtime = Work42ExtensionRuntime(widgets: [ExtensionWidgetFactory("linear-spec") { widget }], sessionHooks: nil)
+        self.runtime = runtime
+        // Host -> extension.
+        let link = ExtensionHostLink(transport: ClosureExtensionTransport { data, reply in
+            Task { @MainActor in reply(await runtime.handle(encoded: data)) }
+        })
+        link.server.authorizeCall = { _, _ in }
+        self.link = link
+        // Extension -> host.
+        let channel = ExtensionChannel(transport: ClosureExtensionTransport { data, reply in
+            Task { @MainActor in reply(await link.handleIncoming(data)) }
+        })
+        link.server.push = { event in channel.deliver(event) }
+        runtime.connect(channel)
+        link.server.attach(SessionServices(composer: StubComposer(), shell: ScriptedShell(), intents: StubIntents(),
+                                           storage: storage, pill: NoPill(), tools: tools, sessionId: "s1"),
+                           widgetId: "linear-spec", sessionId: "s1")
+        link.server.runAs = { [weak self] token, call, body in
+            let person = self?.people[token]
+            if let person { self?.ranAs.append((call: call.name, person: person)) }
+            return await PressingPerson.$id.withValue(person) { await body() }
+        }
+        link.server.widgetEvents = { [weak self] event in self?.events.append(event) }
+    }
+
+    func activate() async throws {
+        _ = try await link.send(try ExtensionCall.make(service: "extension", method: "activate", sessionId: "s1",
+                                                       widgetId: "linear-spec",
+                                                       payload: ExtensionPayload.SessionContext(worktreePath: nil)),
+                                kind: .work)
+    }
+
+    /// `who` presses Approve Plan (or, with `confirmedTap`, the confirmed button), as `ExtensionHostedWidget.press` sends it.
+    func press(_ who: WidgetCollaborator, confirmedTap: Bool = false) async throws {
+        let token = UUID()
+        people[token] = who.id
+        try await link.performIntent(
+            ExtensionPayload.PerformIntent(name: "approvePlan", params: [:], worktreePath: nil, actor: who,
+                                           confirmedTap: confirmedTap ? true : nil),
+            widgetId: "linear-spec", sessionId: "s1", invocation: token, kind: .work)
+    }
+
+    /// The per-viewer Approve Plan state, by viewer id, in the latest `widget.state` that has it.
+    var viewerStates: [String: ExtensionViewerIntentState]? {
+        for event in events.reversed() {
+            guard case .state(_, _, _, let state) = event,
+                  let viewers = state.intents.first(where: { $0.name == "approvePlan" })?.viewers else { continue }
+            return Dictionary(uniqueKeysWithValues: viewers.map { ($0.viewerId, $0) })
+        }
+        return nil
+    }
+}
 
 @MainActor
-@Suite("Approve Plan: the owner's state out of process, the per-person declarations kept")
+@Suite("Approve Plan on SDK 3.9.0: owner approve/revoke and reviewer sign-off across the extension boundary", .serialized)
 struct LinearApprovePlanTests {
     private func approveIntent(_ widget: LinearSpecWidget) throws -> WidgetIntentSpec {
         try #require(widget.intents.first { $0.name == "approvePlan" })
     }
 
-    @Test("the viewer-independent state the extension pushes is the owner's: Approve Plan → Plan approved")
+    /// A Spec widget activated over the link in a session ready to approve (a spec document and a sub-issue).
+    private func ready() async throws -> (widget: LinearSpecWidget, storage: MemoryStorage, tools: RecordingTools,
+                                          link: LinearSpecLink) {
+        BrowserTabsRegistry.resolve = { _ in RecordingBrowser() }
+        let storage = readyStorage()
+        let tools = RecordingTools(storage: storage)
+        let widget = LinearSpecWidget()
+        let link = LinearSpecLink(widget: widget, storage: storage, tools: tools)
+        try await link.activate()
+        #expect(await eventually { widget.hasSubIssues && !widget.docs.isEmpty })
+        return (widget, storage, tools, link)
+    }
+
+    @Test("the handshake describes the audience, the confirmed tap (revoke) and per-viewer state; agents are not allowed")
+    func handshakeDescribesPerPerson() throws {
+        let description = ExtensionWidgetDescription(describing: LinearSpecWidget())
+        let approve = try #require(description.intents.first { $0.name == "approvePlan" })
+        #expect(approve.audience == WidgetAudience([.owners, .role("reviewer")]))
+        #expect(approve.hasConfirmedTap == true)
+        #expect(approve.perViewer == true)
+        #expect(approve.agentsAllowed == nil)
+        #expect(approve.requires == "approve")
+    }
+
+    @Test("each viewer's button: owner Approve Plan → Plan approved, reviewer Approve as reviewer → Approved as reviewer, a member dimmed")
+    func perViewerState() throws {
+        let widget = LinearSpecWidget()
+        widget.docs = [(key: "WOR-1", url: URL(string: specURL)!)]
+        widget.hasSubIssues = true
+        let intent = try approveIntent(widget)
+        func states() -> [String: ExtensionViewerIntentState] {
+            let viewers = ExtensionIntentState(reading: intent, viewers: [owner, reviewer, member]).viewers ?? []
+            return Dictionary(uniqueKeysWithValues: viewers.map { ($0.viewerId, $0) })
+        }
+
+        var now = states()
+        #expect(now["yan"] == ExtensionViewerIntentState(viewerId: "yan", primaryDevice: true, enabled: true, confirmed: false,
+                                                         title: "Approve Plan"))
+        #expect(now["rev"] == ExtensionViewerIntentState(viewerId: "rev", primaryDevice: true, enabled: true, confirmed: false,
+                                                         title: "Approve as reviewer"))
+        #expect(now["mem"]?.enabled == false)
+
+        widget.approvers = ["yan"]
+        now = states()
+        #expect(now["yan"]?.title == "Plan approved" && now["yan"]?.confirmed == true && now["yan"]?.enabled == false)
+        #expect(now["rev"]?.title == "Approve as reviewer" && now["rev"]?.confirmed == false && now["rev"]?.enabled == true)
+
+        widget.reviewers = ["rev"]
+        now = states()
+        #expect(now["rev"]?.title == "Approved as reviewer" && now["rev"]?.confirmed == true && now["rev"]?.enabled == false)
+        #expect(now["yan"]?.title == "Plan approved")
+    }
+
+    @Test("QA 12: the owner approves (own row, approved_by = their name, approved_at), a second press does nothing, the confirmed tap revokes")
+    func ownerApprovesAndRevokes() async throws {
+        let (widget, storage, tools, link) = try await ready()
+        let intent = try approveIntent(widget)
+
+        try await link.press(owner)
+        #expect(storage.personKeys == ["yan/approved"])
+        #expect(tools.calls.map(\.tool) == ["storage_set", "storage_set"])
+        #expect(tools.calls.map { $0.arguments["key"] } == [.string("plan/approved_by"), .string("plan/approved_at")])
+        #expect(storage.value("plan/approved_by") == .string("Yan"))
+        #expect(storage.value("plan/approved_at") != nil)
+        #expect(tools.calls.allSatisfy { $0.person == "yan" })
+        #expect(link.ranAs.map(\.call) == ["storage.setPerson", "tools.call", "tools.call"])
+        #expect(widget.isApproved && widget.approvers == ["yan"])
+        #expect(intent.title(for: owner) == "Plan approved" && intent.isConfirmed(for: owner))
+
+        // A press that is not on the confirmed button (the palette) changes nothing.
+        try await link.press(owner)
+        #expect(tools.calls.count == 2)
+
+        // The confirmed button: Work42 asks to revoke, then sends the confirmed tap.
+        try await link.press(owner, confirmedTap: true)
+        #expect(storage.personKeys.isEmpty)
+        #expect(tools.calls.dropFirst(2).map(\.tool) == ["storage_delete", "storage_delete"])
+        #expect(tools.calls.dropFirst(2).map { $0.arguments["key"] } == [.string("plan/approved_at"), .string("plan/approved_by")])
+        #expect(storage.value("plan/approved_at") == nil && storage.value("plan/approved_by") == nil)
+        #expect(!widget.isApproved && widget.approvers.isEmpty)
+        #expect(intent.title(for: owner) == "Approve Plan" && intent.isEnabled(for: owner))
+        #expect(link.link.server.liveInvocationCount == 0)
+    }
+
+    @Test("QA 13: a reviewer's press writes only the reviewer's row; plan/approved_by keeps the owner's name; the reviewer takes it back")
+    func reviewerSignsOff() async throws {
+        let (widget, storage, tools, link) = try await ready()
+        let intent = try approveIntent(widget)
+
+        try await link.press(reviewer)
+        #expect(storage.personKeys == ["rev/reviewed"])
+        #expect(tools.calls.isEmpty)
+        #expect(storage.value("plan/approved_at") == nil && storage.value("plan/approved_by") == nil)
+        #expect(widget.reviewers == ["rev"] && widget.approvers.isEmpty && !widget.isApproved)
+        #expect(intent.title(for: reviewer) == "Approved as reviewer" && intent.isConfirmed(for: reviewer))
+        #expect(intent.title(for: owner) == "Approve Plan" && !intent.isConfirmed(for: owner))
+
+        try await link.press(owner)
+        #expect(storage.personKeys == ["rev/reviewed", "yan/approved"])
+        #expect(storage.value("plan/approved_by") == .string("Yan"))
+
+        // The reviewer takes their sign-off back: their row only; the owner's approval and the gate keys stay.
+        try await link.press(reviewer, confirmedTap: true)
+        #expect(storage.personKeys == ["yan/approved"])
+        #expect(storage.value("plan/approved_by") == .string("Yan") && storage.value("plan/approved_at") != nil)
+        #expect(tools.calls.map(\.tool) == ["storage_set", "storage_set"])
+        #expect(widget.reviewers.isEmpty && widget.isApproved)
+    }
+
+    @Test("QA 14: a member without the reviewer role and an agent are refused, and nothing is written")
+    func outsideTheAudienceRefused() async throws {
+        let (widget, storage, tools, link) = try await ready()
+        for who in [member, agent] {
+            for confirmed in [false, true] {
+                let error = await #expect(throws: WidgetServiceError.self) { try await link.press(who, confirmedTap: confirmed) }
+                #expect(error?.message == "'Approve Plan' is not available to you", "\(who.id)")
+            }
+        }
+        #expect(storage.personKeys.isEmpty && tools.calls.isEmpty)
+        #expect(widget.approvers.isEmpty && widget.reviewers.isEmpty)
+        #expect(link.link.server.liveInvocationCount == 0)
+    }
+
+    @Test("viewers Work42 sends come back as each one's button, and an approval re-pushes it")
+    func viewersOverTheLink() async throws {
+        let (_, _, _, link) = try await ready()
+        try await link.link.sendViewers([owner, reviewer], sessionId: "s1")
+        #expect(await eventually {
+            link.viewerStates?["yan"]?.title == "Approve Plan" && link.viewerStates?["rev"]?.title == "Approve as reviewer"
+        })
+        try await link.press(owner)
+        #expect(await eventually {
+            link.viewerStates?["yan"]?.confirmed == true && link.viewerStates?["yan"]?.title == "Plan approved"
+                && link.viewerStates?["rev"]?.confirmed == false
+        })
+    }
+
+    @Test("the viewer-independent state (for a viewer Work42 has no per-viewer state for) is the owner's: Approve Plan → Plan approved")
     func ownerComputedState() throws {
         let widget = LinearSpecWidget()
         let intent = try approveIntent(widget)
@@ -275,34 +505,7 @@ struct LinearApprovePlanTests {
                                                                                  confirmed: true, title: "Plan approved"))
     }
 
-    @Test("the per-person declarations are kept, so they work once WOR-936 carries them across")
-    func perPersonDeclarationsKept() throws {
-        let widget = LinearSpecWidget()
-        widget.docs = [(key: "WOR-1", url: URL(string: specURL)!)]
-        widget.hasSubIssues = true
-        let intent = try approveIntent(widget)
-
-        #expect(intent.audience == WidgetAudience([.owners, .role("reviewer")]))
-        #expect(intent.requires == "approve")
-        #expect(intent.onConfirmedTap != nil)
-        #expect(intent.performWithServices != nil)
-        #expect(intent.hasPerViewerTitle)
-
-        let owner = WidgetCollaborator(id: "yan", displayName: "Yan", role: .owner)
-        let reviewer = WidgetCollaborator(id: "rev", displayName: "Rev", role: .member, workflowRoles: ["reviewer"])
-        let member = WidgetCollaborator(id: "mem", displayName: "Mem", role: .member)
-        let agent = WidgetCollaborator(id: "agent", displayName: "Claude", kind: .agent)
-        #expect(intent.permits(owner) && intent.permits(reviewer))
-        #expect(!intent.permits(member) && !intent.permits(agent))
-        #expect(intent.title(for: owner) == "Approve Plan")
-        #expect(intent.title(for: reviewer) == "Approve as reviewer")
-        widget.reviewers = ["rev"]
-        #expect(intent.title(for: reviewer) == "Approved as reviewer")
-        #expect(intent.isConfirmed(for: reviewer) && !intent.isConfirmed(for: owner))
-        #expect(!intent.isEnabled(for: reviewer) && intent.isEnabled(for: owner))
-    }
-
-    @Test("the stand-in owner approves once: its own entry, then approved_by (the Mac's user) and approved_at; a second tap is a no-op")
+    @Test("a press without an actor (the stand-in, .solo) approves once as the owner: approved_by is the Mac's user; a second press is a no-op")
     func standInApprovesOnce() async throws {
         let browser = RecordingBrowser()
         BrowserTabsRegistry.resolve = { _ in browser }
@@ -316,14 +519,14 @@ struct LinearApprovePlanTests {
 
         let perform = try #require(try approveIntent(widget).performWithServices)
         try await perform(session)
-        #expect(storage.personKeys == ["approved"])
+        #expect(storage.personKeys == ["mac/approved"])
         #expect(tools.calls.map(\.tool) == ["storage_set", "storage_set"])
         #expect(tools.calls.map { $0.arguments["key"] } == [.string("plan/approved_by"), .string("plan/approved_at")])
         #expect(tools.calls.first?.arguments["value"] == .string(NSUserName()))
         #expect(storage.value("plan/approved_at") != nil)
         #expect(widget.isApproved && widget.ownerButtonTitle == "Plan approved")
 
-        // Out of process a tap on the confirmed button re-runs perform (no onConfirmedTap crosses): nothing changes.
+        // Pressed again (the stand-in's person entry is keyed by the host, so the gate signal decides): nothing changes.
         await widget.refresh()
         try await perform(session)
         #expect(tools.calls.count == 2)
@@ -429,12 +632,12 @@ struct LinearManifestTests {
         #expect(Linear42Config.defaultPath == home + "/.config/linear42/config.json")
     }
 
-    @Test("the manifest is an extension on SDK 3.8.0 with read access to the config and run-commands")
+    @Test("the manifest is an extension on SDK 3.9.0 with read access to the config and run-commands")
     func manifest() throws {
         let yaml = try file("linear42/plugin.yaml")
         #expect(yaml.contains("runtime: extension\n"))
         #expect(yaml.contains("extension_bundle_id: com.work42.linear42.extension\n"))
-        #expect(yaml.contains("sdk_version: 3.8.0\n"))
+        #expect(yaml.contains("sdk_version: 3.9.0\n"))
         #expect(yaml.contains("version: 1.1.0\n"))
         #expect(yaml.contains("file_access:\n  - path: ~/.config/linear42\n    mode: read\n"))
         #expect(yaml.contains("permissions:\n  - name: run-commands\n    reason: Runs the Linear CLI (linear)"))

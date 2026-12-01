@@ -6,20 +6,19 @@
 // the browser (`Work42HostBrowserWidget`, spot "main"); the error bar and the approvals line sit above it,
 // "No spec yet" replaces it.
 //
-// APPROVE PLAN OUT OF PROCESS (until WOR-936): the per-person parts of the intent (`forAudience`,
-// `perViewer`, `onConfirmedTap`, and `services.actor`, which is always `WidgetCollaborator.solo` in an
-// extension) do not cross the process boundary yet. They stay declared, so they work once it does. Until
-// then the host reads the viewer-independent `isEnabled` / `isConfirmed` / `actionAreaTitle`, computed
-// here for the owner: "Approve Plan" → "Plan approved". A tap on the confirmed button re-runs perform,
-// which is then a no-op: revoking goes through the Planner reopening the plan (or `storage_delete
-// plan/approved_at`), and the sync agent still posts the revoke comment on Linear.
+// APPROVE PLAN OUT OF PROCESS (SDK 3.9.0, WOR-936): the intent's audience, per-viewer state and
+// `onConfirmedTap` cross the process boundary, and `services.actor` is whoever pressed, so the button
+// works as it did in process: the owner approves and revokes, a reviewer signs off and takes it back, each
+// under their own person entry. The viewer-independent `isEnabled` / `isConfirmed` / `actionAreaTitle`
+// are the owner's; Work42 shows them only to a viewer it has no per-viewer state for yet.
 //
 // STORAGE (storageNamespace "plan"):
 //   linear/issue_keys              — the attached issue keys.
 //   linear/issues/<KEY>/spec_doc   — {slug,url}. Read-only here; written by the Planner.
 //   plan/subtasks     — the sub-issue mirror. Read-only here; Approve needs it non-empty.
-//   plan/approved_at  — ISO-8601; written by Approve Plan (the In-Progress gate's signal).
-//   plan/approved_by  — the approver's macOS username; written by Approve Plan.
+//   plan/approved     — per person: the owner's approval. plan/reviewed — per person: a reviewer's sign-off.
+//   plan/approved_at  — ISO-8601; written by the owner's Approve Plan (the In-Progress gate's signal).
+//   plan/approved_by  — the owner's display name; written by the owner's Approve Plan.
 //
 // Approve writes the two local keys through the `work42-session` storage_set tool (session-scoped;
 // also re-checks the gates, which posts the "In-Progress is now available" message).
@@ -68,8 +67,8 @@ final class LinearSpecWidget: Work42Widget, Work42HostBrowserWidget {
     /// reviewer's sign-off are two entries under the same widget (`plan/approved`, `plan/reviewed`), each stored for the person who
     /// gave it. An agent and a member without the reviewer role get no button.
     ///
-    /// The viewer-independent `isEnabled` / `isConfirmed` / `actionAreaTitle` are the owner's: what an out-of-process host
-    /// reads until per-person intents cross the extension boundary (WOR-936); a host that knows the viewer prefers `perViewer`.
+    /// The viewer-independent `isEnabled` / `isConfirmed` / `actionAreaTitle` are the owner's: what Work42 shows a viewer it
+    /// has no per-viewer state for yet (before `extension.viewers` arrives). Everyone it knows reads `perViewer`.
     var intents: [WidgetIntentSpec] {
         [
             WidgetIntentSpec(
@@ -124,10 +123,10 @@ final class LinearSpecWidget: Work42Widget, Work42HostBrowserWidget {
         !docs.isEmpty && hasSubIssues && !hasApproved(who) && !isApproving
     }
 
-    // MARK: The owner's button (out of process, until WOR-936)
+    // MARK: The owner's button for a viewer Work42 has no per-viewer state for
 
-    /// Whether the owner may approve: a spec, sub-issues, no approval yet (`plan/approved_at`, the gate signal: the person
-    /// ids under `plan/approved` are the host's, which the extension's `.solo` actor never matches).
+    /// Whether the owner may approve: a spec, sub-issues, no approval yet (`plan/approved_at`, the gate signal; no viewer is
+    /// known here to look up under `plan/approved`).
     var ownerCanApprove: Bool {
         !docs.isEmpty && hasSubIssues && !isApproved && !isApproving
     }
@@ -137,7 +136,8 @@ final class LinearSpecWidget: Work42Widget, Work42HostBrowserWidget {
         return isApproved ? "Plan approved" : "Approve Plan"
     }
 
-    /// Whether `who` is the extension's stand-in actor: in an extension `services.actor` is always `.solo`, whoever pressed.
+    /// Whether `who` is `WidgetCollaborator.solo` (id "local"): the actor of a press Work42 sent without one, and the Mac's
+    /// person when it is signed out. Its person entries are not keyed the way `approvers` is, so the gate signal decides.
     private func isStandIn(_ who: WidgetCollaborator) -> Bool { who.id == WidgetCollaborator.solo.id }
 
     // MARK: Observed state
@@ -313,8 +313,7 @@ final class LinearSpecWidget: Work42Widget, Work42HostBrowserWidget {
     private func approvePlan(services: SessionServices) async {
         let who = services.actor
         guard canApprove(for: who) else { return }
-        // The extension's stand-in actor acts as the owner: approving twice (a tap on the confirmed button re-runs this out of
-        // process) must change nothing.
+        // The stand-in acts as the owner: approving twice must change nothing.
         if isStandIn(who), !ownerCanApprove { return }
         isApproving = true
         errorMessage = nil
@@ -329,7 +328,7 @@ final class LinearSpecWidget: Work42Widget, Work42HostBrowserWidget {
         }
         if who.isOwner {
             // approved_by first: approved_at is the gate signal, and its write posts the nudge.
-            // The stand-in is called "You": name the Mac's user instead, as the in-process widget's solo owner did.
+            // The person who pressed, by the name Work42 knows them by. The stand-in is called "You": name the Mac's user instead.
             let approver = isStandIn(who) ? NSUserName() : who.displayName
             for (key, value) in [("approved_by", approver), ("approved_at", now)] {
                 do {

@@ -20,7 +20,7 @@ Code review reuses the [`github`](../github) plugin's `widget:github` unchanged 
 
 ## Runtime
 
-The widgets and the sync agent run in the plugin's own extension process (`runtime: extension`, SDK 3.8.0). Work42
+The widgets and the sync agent run in the plugin's own extension process (`runtime: extension`, SDK 3.9.0). Work42
 draws each widget's browser itself (`Work42HostBrowserWidget`): every widget instance has its own tabs, signed in with
 the Browser widget's login. Notices and bars sit above the browser; the Attach form, "not found" and "No spec yet"
 replace it. The extension is sandboxed: plugin.yaml grants it read access to `~/.config/linear42` (`file_access`) for
@@ -45,13 +45,14 @@ approver one plain line) and everything is single-quoted. Events that only tell 
 typed `work42-session` `event_post` tool, not the shell. The agent skills keep using the `linear` CLI and
 `publish-doc.py` from the agent's own Bash.
 
-### Approve Plan out of process (until WOR-936)
+### Approve Plan out of process
 
-Approve Plan's per-person parts (`forAudience`, `perViewer`, `onConfirmedTap`, the acting person) do not cross the
-extension boundary yet; they stay declared and take effect once they do. Until then the button is the owner's:
-**Approve Plan** → **Plan approved**. It has no Revoke (the Planner reopening the plan, or `storage_delete
-plan/approved_at`, still revokes, and the sync agent still posts the revoke comment on Linear), and reviewers don't
-sign off separately.
+SDK 3.9.0 carries Approve Plan's per-person parts across the extension boundary (`forAudience`, `perViewer`,
+`onConfirmedTap` and the person who pressed), so it works as it did in process. The owner sees **Approve Plan** →
+**Plan approved**, and a tap on **Plan approved** asks to revoke. A member with the reviewer role sees **Approve as
+reviewer** → **Approved as reviewer** and can take it back the same way. Each approval is stored for the person who gave
+it (`plan/approved`, `plan/reviewed`). Only the owner's approval writes `plan/approved_by` and `plan/approved_at`.
+Agents and other members get no button.
 
 ## Setup
 
@@ -210,7 +211,7 @@ records the stage without pushing, so an in-progress issue is never demoted.
 
 ```
 linear42/
-  plugin.yaml                      runtime: extension, SDK 3.8.0, file_access ~/.config/linear42 (read), run-commands
+  plugin.yaml                      runtime: extension, SDK 3.9.0, file_access ~/.config/linear42 (read), run-commands
   workflows/linear42.json          task42's stages/transitions/gates + per-stage rules for the linear CLI
   session-types/linear-task.json   five tabs with split fractions: Chat = chat + linear-issue, Plan = linear-spec + linear-testing, Review = github + linear-qa
   intents/new-linear-task.json     "New Linear Task" (optional `issue` arg -> linear/issue_ref, which seeds the first issue)
@@ -218,7 +219,7 @@ linear42/
     Extension.swift                  the extension's @main: one ExtensionWidgetFactory per widget, no session hooks
     LinearIssueWidget.swift          issue page, Attach form, notices
     LinearSyncAgent.swift            the Issue widget's background sync agent + header chips
-    LinearSpecWidget.swift           spec document + Approve Plan
+    LinearSpecWidget.swift           spec document + Approve Plan (owner approve/revoke, reviewer sign-off)
     LinearTestingWidget.swift        testing-plan document
     LinearQAWidget.swift             QA report document (from `qa/docs`)
     LinearMyIssuesWidget.swift       assigned issues + Start Linear Session
