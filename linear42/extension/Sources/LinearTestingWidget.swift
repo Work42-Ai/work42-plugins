@@ -1,8 +1,9 @@
-// Widget.swift — linear42's Testing Plan widget.
+// LinearTestingWidget.swift — linear42's Testing Plan widget, on the extension runtime (WOR-926).
 //
 // Renders the testing plans as the Linear Documents the Planner attached to the session's issues
 // (`linear/issues/<KEY>/testing_doc`), one tab per document, in a BrowserSurface on the user's linear.app
-// login. Read-only: the Planner authors the documents with `publish-doc.py`.
+// login. Read-only: the Planner authors the documents with `publish-doc.py`. Work42 draws the browser
+// (`Work42HostBrowserWidget`, spot "main"); "No testing plan yet" replaces the surface.
 //
 // STORAGE (storageNamespace "linear"):
 //   linear/issue_keys                 — the attached issue keys.
@@ -13,23 +14,15 @@ import Observation
 import SwiftUI
 import Work42PluginKit
 
-/// `linear/testing_doc` — a Linear document reference.
-struct LinearDocRef: Equatable, Sendable {
-    var slug: String
-    var url: URL
-
-    init?(_ value: WidgetJSONValue?) {
-        guard case .object(let o)? = value,
-              case .string(let raw)? = o["url"], let url = URL(string: raw)
-        else { return nil }
-        self.url = url
-        if case .string(let slug)? = o["slug"] { self.slug = slug } else { self.slug = "" }
-    }
-}
-
 @Observable
 @MainActor
-final class LinearTestingWidget: Work42Widget, Work42BrowserBacked {
+final class LinearTestingWidget: Work42Widget, Work42HostBrowserWidget {
+
+    /// Work42 draws this widget's browser: one spot ("main"), the Browser widget's login ("browser").
+    static var hostBrowser: HostBrowserDeclaration { HostBrowserDeclaration() }
+
+    /// The `BrowserSurface` cache key, and the spot id Work42 fills (`hostBrowser.spotIDs`).
+    static let browserCacheKey = "main"
 
     let id = "linear-testing"
     let title = "Testing Plan Document"
@@ -149,7 +142,7 @@ final class LinearTestingWidget: Work42Widget, Work42BrowserBacked {
         browserTask = nil
         pendingTabsCall?.cancel()
         pendingTabsCall = nil
-        BrowserSurfaceCache.shared.teardown(key: id)
+        BrowserSurfaceCache.shared.teardown(key: Self.browserCacheKey)
     }
 
     /// Hears the tab bar through services.browser. Documents come from the issues' storage, so "+" has nothing to add; "×"
@@ -183,7 +176,7 @@ final class LinearTestingWidget: Work42Widget, Work42BrowserBacked {
                 title: "Testing Plan Document",
                 icon: "testtube.2"
             ),
-            cacheKey: id
+            cacheKey: Self.browserCacheKey
         )
     }
 
@@ -228,16 +221,4 @@ private struct LinearTestingView: View {
             }
         }
     }
-}
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(LinearTestingWidget())
-    }
-    return result
 }

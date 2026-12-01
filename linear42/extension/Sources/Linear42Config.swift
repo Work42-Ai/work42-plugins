@@ -13,8 +13,8 @@
 //   }
 //
 // Foundation-only so it can be compiled and tested standalone
-// (linear42/Tests/LogicTests). This file is duplicated verbatim into each
-// widget that needs it — widgets compile independently and cannot share a module.
+// (linear42/Tests/LogicTests). The extension is sandboxed: plugin.yaml's
+// `file_access` grants it read access to ~/.config/linear42 in the real home.
 
 import Foundation
 
@@ -42,10 +42,19 @@ struct Linear42Config: Equatable, Sendable {
         }
     }
 
-    /// `~/.config/linear42/config.json`.
+    /// `~/.config/linear42/config.json` in the person's real home.
     static var defaultPath: String {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/linear42/config.json").path
+        realHome.appendingPathComponent(".config/linear42/config.json").path
+    }
+
+    /// The person's real home folder. The widgets run in a sandboxed extension, whose `homeDirectoryForCurrentUser` is its
+    /// own container; plugin.yaml's `file_access` grant (`~/.config/linear42`, read) is relative to the real home, which is
+    /// also where the skills write the config.
+    static var realHome: URL {
+        if let entry = getpwuid(getuid()), let directory = entry.pointee.pw_dir {
+            return URL(fileURLWithPath: String(cString: directory), isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
     }
 
     /// Reads and parses the config file at `path` (fresh on every call).

@@ -6,7 +6,7 @@
 // resolves with); a leading `(?i)` is translated for the in-page interceptor. Linear workspaces are
 // matched generically: a link to another workspace is still a Linear page of that kind.
 //
-// Verbatim copies live in linear-issue, linear-spec, linear-testing and linear-qa (run.sh fails on drift).
+// Foundation only (Tests/LogicTests compiles it standalone).
 
 import Foundation
 

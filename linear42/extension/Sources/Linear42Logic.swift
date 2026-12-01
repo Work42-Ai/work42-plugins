@@ -471,6 +471,82 @@ func shellQuote(_ value: String) -> String {
     "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
 }
 
+// Session storage is agent-writable, so nothing read from it reaches a `linear` command line unchecked (on top of
+// `shellQuote`): a value that fails these checks is dropped, never passed on.
+
+/// Whether `value` is exactly an upper-case Linear issue key (`[A-Z][A-Z0-9]*-[0-9]+`), as `linearIssueKey` normalises.
+func isLinearIssueKey(_ value: String) -> Bool {
+    guard value.count <= 32, linearIssueKey(from: value) == value else { return false }
+    return value.allSatisfy { $0.isASCII && ($0.isUppercase || $0.isNumber || $0 == "-") }
+}
+
+/// A stored document's slug id when it is one `linear document` accepts (`publish-doc.py` stores the 12 hex characters
+/// Linear appends to the URL; an id of letters, digits and dashes up to 64 long also passes), else nil.
+func validDocumentSlug(_ value: String?) -> String? {
+    guard let value, !value.isEmpty, value.count <= 64,
+          value.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") })
+    else { return nil }
+    return value
+}
+
+/// A stored document URL that may go into a Linear comment: an https linear.app page, else nil.
+func validLinearURL(_ value: String?) -> String? {
+    guard let value, value.count <= 512, let url = URL(string: value), url.scheme == "https",
+          let host = url.host?.lowercased(), host == "linear.app" || host.hasSuffix(".linear.app"),
+          !value.contains(where: { $0.isNewline || $0.isWhitespace })
+    else { return nil }
+    return value
+}
+
+/// A display name read from storage (`plan/approved_by`) for a Linear comment: one line, at most 80 characters, no
+/// control characters; nil when nothing is left.
+func sanitizedDisplayName(_ value: String?) -> String? {
+    guard let value else { return nil }
+    let cleaned = String(value.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && !CharacterSet.newlines.contains($0) })
+        .trimmingCharacters(in: .whitespaces)
+    guard !cleaned.isEmpty else { return nil }
+    return String(cleaned.prefix(80))
+}
+
+/// The `--variables-json` of Start Linear Session's title / branch lookup.
+func linearLaunchVariablesJSON(key: String) -> String {
+    guard let data = try? JSONSerialization.data(withJSONObject: ["id": key], options: [.sortedKeys]),
+          let json = String(data: data, encoding: .utf8) else { return "{}" }
+    return json
+}
+
+/// Every command line linear42 runs through `services.shell` (the deliberate shell exception), built in one place so the
+/// tests and the PR can list them. Each returns nil when a value fails its check, and the caller skips the call.
+enum LinearCommand {
+    /// The sync agent's one GraphQL read per issue per poll.
+    static func issueQuery(key: String, specSlug: String?, testingSlug: String?) -> String? {
+        guard isLinearIssueKey(key) else { return nil }
+        let variables = linearIssueVariablesJSON(key: key, specSlug: validDocumentSlug(specSlug),
+                                                 testingSlug: validDocumentSlug(testingSlug))
+        return linearCLIPathPrefix + "linear api \(shellQuote(linearIssueQuery)) --variables-json \(shellQuote(variables))"
+    }
+
+    /// Moves an issue to a workflow state (the state name comes from Linear's own team states or the config file).
+    static func updateState(key: String, state: String) -> String? {
+        guard isLinearIssueKey(key), !state.isEmpty, state.count <= 128, !state.contains(where: \.isNewline) else { return nil }
+        return linearCLIPathPrefix + "linear issue update \(shellQuote(key)) --state \(shellQuote(state))"
+    }
+
+    /// Posts a comment (always ending with the Work42 footer, so the relay never echoes it back).
+    static func addComment(key: String, body: String) -> String? {
+        guard isLinearIssueKey(key) else { return nil }
+        return linearCLIPathPrefix + "linear issue comment add \(shellQuote(key)) --body \(shellQuote(withWork42Footer(body)))"
+    }
+
+    /// Start Linear Session's title / branch lookup.
+    static func launchLookup(key: String) -> String? {
+        guard isLinearIssueKey(key) else { return nil }
+        let query = "query($id: String!) { issue(id: $id) { title branchName } }"
+        return linearCLIPathPrefix
+            + "linear api \(shellQuote(query)) --variables-json \(shellQuote(linearLaunchVariablesJSON(key: key)))"
+    }
+}
+
 /// What Start Linear Session needs from one `linear api` issue lookup: the session name and Linear's
 /// suggested branch (the name its GitHub integration links on). Fail-soft: anything unreadable gives the
 /// bare key and no branch, so the session still starts (on a random branch).

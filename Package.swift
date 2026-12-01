@@ -45,8 +45,8 @@ let package = Package(
                 "task42/widgets/qa/Sources/Widget.swift",
                 "task42/widgets/testing-plan/SKILL.md",
                 "task42/widgets/testing-plan/Sources/Widget.swift",
-                // linear42 ships no compiled LinkSupport either: its Plugin.swift
-                // and widgets compile at install time.
+                // linear42 ships no compiled LinkSupport either: its extension compiles at install time, and its widgets
+                // and sync agent are built below as `Linear` when the SDK is present.
                 "linear42",
                 // patrol42 ships no compiled LinkSupport (it reuses the github
                 // plugin's widget) — its extension compiles at install time, and
@@ -71,7 +71,7 @@ let package = Package(
     ]
 )
 
-// patrol42's onCreate hook, figma's widget, jira's two widgets, github's two widgets and firebase's four widgets (`<plugin>/extension/Sources`, minus `Extension.swift`, the extension's
+// patrol42's onCreate hook, figma's widget, jira's two widgets, github's two widgets, firebase's four widgets and linear42's five widgets (`<plugin>/extension/Sources`, minus `Extension.swift`, the extension's
 // `@main`, which needs ExtensionKit) built against the public SDK's Work42PluginKit: their tests, and the compat check that
 // they compile against the SDK checkout. `WORK42_SDK_PATH` selects the checkout; otherwise the sibling `work42-sdk` next to this repository is
 // used. Without one these targets do not exist and nothing new is resolved.
@@ -186,6 +186,28 @@ if hasSDK {
                 .product(name: "Work42Extension", package: "Work42Extension"),
             ],
             path: "Tests/FirebaseTests",
+            swiftSettings: pluginSettings
+        ),
+        .target(
+            name: "Linear",
+            dependencies: [
+                .product(name: "Work42PluginKit", package: "Work42PluginKit"),
+                .product(name: "Work42UI", package: "Work42UI"),
+            ],
+            path: "linear42/extension/Sources",
+            exclude: ["Extension.swift"],
+            swiftSettings: pluginSettings
+        ),
+        .testTarget(
+            name: "LinearTests",
+            dependencies: [
+                "Linear",
+                .product(name: "Work42PluginKit", package: "Work42PluginKit"),
+                // The handshake description Work42 reads from the extension (hostBrowser, link intents, intents) and the
+                // intent state it pushes (`ExtensionIntentState`).
+                .product(name: "Work42Extension", package: "Work42Extension"),
+            ],
+            path: "Tests/LinearTests",
             swiftSettings: pluginSettings
         ),
     ]

@@ -24,6 +24,8 @@ The widget doesn't talk to Linear. Within one poll the sync agent (see `widget-l
 
 Once approved the button reads **Plan approved**. Tapping it asks to revoke; confirming deletes `plan/approved_at` and `plan/approved_by`. The sync agent then posts "Plan approval revoked in Work42 by <user>" on each issue with a spec and clears `linear/approval_stamped`. Each session has its own button state.
 
+While linear42 runs as an extension and per-person intents don't cross the process boundary yet (WOR-936), the button has no revoke: tapping **Plan approved** does nothing. To revoke, delete `plan/approved_at` and `plan/approved_by` (the `work42-session` `storage_delete` tool), as reopening the plan does; the sync agent posts the revoke comment the same way. Reviewers can't sign off separately until then either.
+
 ## Editing an approved spec
 
 Nothing clears the approval when the document is edited. After revising the spec in Planning (`publish-doc.py … --slug`), delete `plan/approved_at` and `plan/approved_by` yourself so the plan is re-approved; leave `linear/approval_stamped` to the sync agent. Planning is the only stage that allows the document update and these deletes.

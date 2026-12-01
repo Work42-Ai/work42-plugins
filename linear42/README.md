@@ -18,6 +18,41 @@ configured from one file; nothing about your team, workspace or state names is h
 Code review reuses the [`github`](../github) plugin's `widget:github` unchanged (the same way
 `patrol42` does), so that plugin must be installed — it is by default.
 
+## Runtime
+
+The widgets and the sync agent run in the plugin's own extension process (`runtime: extension`, SDK 3.8.0). Work42
+draws each widget's browser itself (`Work42HostBrowserWidget`): every widget instance has its own tabs, signed in with
+the Browser widget's login. Notices and bars sit above the browser; the Attach form, "not found" and "No spec yet"
+replace it. The extension is sandboxed: plugin.yaml grants it read access to `~/.config/linear42` (`file_access`) for
+`config.json`, and it asks for **Run commands** for the `linear` CLI.
+
+### Shell access (deliberate exception)
+
+Work42 plugins should reach the Mac through typed services; linear42 keeps the `linear` CLI through `services.shell`
+(`run-commands`) on purpose, until a typed tools API (or a remote Linear MCP the extension can call) replaces it. The
+only commands, all built in `LinearCommand` (`Linear42Logic.swift`), all fail-soft:
+
+| Command | Who runs it | Why |
+|---------|-------------|-----|
+| `linear api <issue query> --variables-json <json>` | sync agent, every poll, per attached issue | issue, state, team states, sub-issues, comments |
+| `linear issue update <KEY> --state <name>` | sync agent | push the session's stage to the issue's Linear state |
+| `linear issue comment add <KEY> --body <text>` | sync agent | the plan approval stamp and the revoke comment |
+| `linear api 'query { issue { title branchName } }' --variables-json <json>` | My Linear Issues, Start Linear Session | session name and branch |
+
+Session storage is agent-writable, so every value from it is checked before it reaches a command line (an issue key
+must be `[A-Z][A-Z0-9]*-[0-9]+`, a document slug letters/digits/dashes, a spec URL an https linear.app page, the
+approver one plain line) and everything is single-quoted. Events that only tell the session something go through the
+typed `work42-session` `event_post` tool, not the shell. The agent skills keep using the `linear` CLI and
+`publish-doc.py` from the agent's own Bash.
+
+### Approve Plan out of process (until WOR-936)
+
+Approve Plan's per-person parts (`forAudience`, `perViewer`, `onConfirmedTap`, the acting person) do not cross the
+extension boundary yet; they stay declared and take effect once they do. Until then the button is the owner's:
+**Approve Plan** → **Plan approved**. It has no Revoke (the Planner reopening the plan, or `storage_delete
+plan/approved_at`, still revokes, and the sync agent still posts the revoke comment on Linear), and reviewers don't
+sign off separately.
+
 ## Setup
 
 ```bash
@@ -175,17 +210,20 @@ records the stage without pushing, so an in-progress issue is never demoted.
 
 ```
 linear42/
-  plugin.yaml
+  plugin.yaml                      runtime: extension, SDK 3.8.0, file_access ~/.config/linear42 (read), run-commands
   workflows/linear42.json          task42's stages/transitions/gates + per-stage rules for the linear CLI
   session-types/linear-task.json   five tabs with split fractions: Chat = chat + linear-issue, Plan = linear-spec + linear-testing, Review = github + linear-qa
   intents/new-linear-task.json     "New Linear Task" (optional `issue` arg -> linear/issue_ref, which seeds the first issue)
-  Sources/Plugin.swift             onCreate hook: linked To-Do
-  widgets/
-    linear-issue/                  issue page, Attach form, notices; the background sync agent + header chips
-    linear-spec/                   spec document + Approve Plan
-    linear-testing/                testing-plan document
-    linear-qa/                     QA report document (from `qa/docs`)
-    linear-my-issues/              assigned issues + Start Linear Session
+  extension/Sources/               one extension module for the five widgets
+    Extension.swift                  the extension's @main: one ExtensionWidgetFactory per widget, no session hooks
+    LinearIssueWidget.swift          issue page, Attach form, notices
+    LinearSyncAgent.swift            the Issue widget's background sync agent + header chips
+    LinearSpecWidget.swift           spec document + Approve Plan
+    LinearTestingWidget.swift        testing-plan document
+    LinearQAWidget.swift             QA report document (from `qa/docs`)
+    LinearMyIssuesWidget.swift       assigned issues + Start Linear Session
+    Linear42{Config,Logic,Links,Brand}.swift, LinearBrandMark.swift, LinearDocRef.swift   shared (the first four Foundation only)
+  widgets/<id>/                    widget.yaml (no MCPs, the linear42-general skill) and the widget's SKILL.md
   skills/
     linear42-{general,lead,planner,worker,qa,qa-author}/
   Tests/LogicTests/                standalone tests for the pure logic (run.sh)
@@ -202,6 +240,7 @@ Planning (the spec and testing plan are authored in Planning, like task42's `pla
 
 ```bash
 linear42/Tests/LogicTests/run.sh   # stage mapping, approval rule, payload parsing, config, key parsing
+WORK42_SDK_PATH=<work42-sdk checkout> swift test --filter LinearTests   # widgets, Approve Plan, commands, manifest (from the repo root)
 work42 plugin test linear42        # manifest/bundle validation + build against the SDK
 ```
 

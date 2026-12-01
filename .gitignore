@@ -5,6 +5,7 @@ widget.yaml
 !jira/widgets/*/widget.yaml
 !github/widgets/*/widget.yaml
 !firebase/widgets/*/widget.yaml
+!linear42/widgets/*/widget.yaml
 .DS_Store
 .build/
 *.profraw
