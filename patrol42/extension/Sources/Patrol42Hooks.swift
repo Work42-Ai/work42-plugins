@@ -1,30 +1,28 @@
-// Plugin.swift — patrol42's compiled onCreate session hook
-// (patrol42-plugin-conversion, s4).
+// Patrol42Hooks.swift — patrol42's onCreate session hook, run in the plugin's
+// extension process (`runtime: extension`; returned from `sessionHooks` in
+// Extension.swift).
 //
 // Reproduces the imperative creation work the built-in code-review path
 // (work42/Sources/Work42App/Sessions/SessionFactory.ensureCodeReviewSession)
 // used to do, now trigger-independent: resolve the GitHub PR URL, find the
 // workspace sub-repo whose `origin` matches the PR, fetch the PR head
-// (`refs/pull/<N>/head`) there and check it out detached, seed the
-// `github/prs` storage the github widget + Done gate read, and link the
-// review To-Do.
+// (`refs/pull/<N>/head`) there and check it out detached, and seed the
+// `github/prs` storage the github widget + Done gate read.
 //
 // `review/pr_url` is NOT written here — it is seeded declaratively from
 // session-types/code-review.json's `pr_url` arg (SessionMint's generic
 // arg->storage path) before onCreate ever runs. The arg still reaches this
 // hook via `context.params["pr_url"]`.
 //
-// A plugin hooks dylib links only Work42PluginKit, so it cannot reach
-// Work42Core's Work42Link / RepoDiscovery / TodoSessionLink directly — PR
-// parsing is done in-hook and every side effect goes through `context.shell`
-// (`git ...`, `todo42 todos add`) or `context.tools` (the `storage_set` tool),
-// exactly as task42's hook does.
+// The extension is sandboxed and links only the public SDK, so it cannot read
+// the workspace folder or reach Work42Core's Work42Link / RepoDiscovery. PR
+// parsing is done in-hook; the sub-repo listing and the git work go through
+// `context.shell` (there is no typed git service, hence `run-commands` in
+// plugin.yaml) and the cross-namespace storage seed through `context.tools`
+// (the `storage_set` tool).
 //
-// `todo42 todos add` does not dedupe by url the way TodoSessionLink.ensureTodo
-// did — safe here because onCreate only fires on a genuinely new session
-// insert (SessionMint's `guard inserted`), and code-review creation is
-// idempotent by the PR key (re-opening a PR loads the existing session, so the
-// hook never re-fires for the same PR).
+// The review To-Do the in-process hook added (`todo42 todos add`) is gone: the
+// To-Dos feature is being removed, as in task42's and linear42's hooks.
 
 import Foundation
 import Work42PluginKit
@@ -58,19 +56,14 @@ final class Patrol42Hooks: Work42SessionHooks {
         // Fetch the PR head + check it out detached (the same stable pull ref
         // the old WorktreeEngine.existingRef path used). Fork PRs are covered:
         // refs/pull/<N>/head resolves regardless of the PR's source fork.
-        let q = Self.shellQuote
-        let fetch = try await context.shell.run(
-            command: "git -C \(q(repoPath)) fetch origin refs/pull/\(pr.number)/head"
-        )
+        let fetch = try await context.shell.run(command: Self.fetchCommand(repoPath: repoPath, number: pr.number))
         guard fetch.exitCode == 0 else {
             throw WidgetServiceError(
                 message: "git fetch of PR #\(pr.number) failed (exit \(fetch.exitCode)): \(fetch.stderr)",
                 suggestion: "check the PR number and that `origin` is reachable in \(repoPath)"
             )
         }
-        let checkout = try await context.shell.run(
-            command: "git -C \(q(repoPath)) checkout FETCH_HEAD"
-        )
+        let checkout = try await context.shell.run(command: Self.checkoutCommand(repoPath: repoPath))
         guard checkout.exitCode == 0 else {
             throw WidgetServiceError(
                 message: "git checkout of PR #\(pr.number) failed (exit \(checkout.exitCode)): \(checkout.stderr)",
@@ -93,15 +86,6 @@ final class Patrol42Hooks: Work42SessionHooks {
                 suggestion: "check the session resolves and the Work42 app is running"
             )
         }
-
-        // Link the review To-Do (same title + deep-link url as the built-in
-        // TodoSessionLink path). Fail-soft: a To-Do failure does not invalidate
-        // the review session.
-        let title = "PR Review: \(pr.owner)/\(pr.repo)#\(pr.number)"
-        let todoURL = "work42://code-review?pr=\(prURL)"
-        _ = try? await context.shell.run(
-            command: "todo42 todos add --title \(q(title)) --url \(q(todoURL))"
-        )
     }
 
     // MARK: - PR URL parsing
@@ -143,10 +127,8 @@ final class Patrol42Hooks: Work42SessionHooks {
     static func matchRepo(
         _ pr: PR, under worktreePath: String, shell: any WidgetShellService
     ) async throws -> String? {
-        for candidate in repoCandidates(under: worktreePath) {
-            let result = try await shell.run(
-                command: "git -C \(shellQuote(candidate)) config --get remote.origin.url"
-            )
+        for candidate in try await repoCandidates(under: worktreePath, shell: shell) {
+            let result = try await shell.run(command: originCommand(repoPath: candidate))
             guard result.exitCode == 0 else { continue }
             guard let parsed = parseOwnerRepo(fromOrigin: result.stdout) else { continue }
             if parsed.owner == pr.owner && parsed.repo == pr.repo { return candidate }
@@ -156,25 +138,48 @@ final class Patrol42Hooks: Work42SessionHooks {
 
     /// Candidate repo directories: every depth-1 child of the container that
     /// holds a `.git` (multi-repo workspaces), plus the container itself when
-    /// it is a lone repo. Absolute paths.
-    static func repoCandidates(under worktreePath: String) -> [String] {
-        let fm = FileManager.default
-        var candidates: [String] = []
-        if let children = try? fm.contentsOfDirectory(atPath: worktreePath) {
-            for name in children.sorted() where !name.hasPrefix(".") {
-                let child = (worktreePath as NSString).appendingPathComponent(name)
-                var isDir: ObjCBool = false
-                guard fm.fileExists(atPath: child, isDirectory: &isDir), isDir.boolValue else { continue }
-                if fm.fileExists(atPath: (child as NSString).appendingPathComponent(".git")) {
-                    candidates.append(child)
-                }
-            }
+    /// it is a lone repo. Absolute paths. Listed through the shell because the
+    /// sandboxed extension cannot read the workspace folder itself.
+    static func repoCandidates(under worktreePath: String, shell: any WidgetShellService) async throws -> [String] {
+        let listing = try await shell.run(command: listRepoCandidatesCommand(worktreePath: worktreePath))
+        guard listing.exitCode == 0 else { return [] }
+        return repoCandidates(fromListing: listing.stdout, under: worktreePath)
+    }
+
+    /// Turns `listRepoCandidatesCommand`'s output (one child name a line, `.`
+    /// when the container itself holds a `.git`) into candidate paths: the
+    /// children, sorted, or else the container.
+    static func repoCandidates(fromListing listing: String, under worktreePath: String) -> [String] {
+        let lines = listing.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+        let children = lines.filter { $0 != "." && !$0.hasPrefix(".") }.sorted()
+        if !children.isEmpty {
+            return children.map { (worktreePath as NSString).appendingPathComponent($0) }
         }
-        if candidates.isEmpty,
-           fm.fileExists(atPath: (worktreePath as NSString).appendingPathComponent(".git")) {
-            candidates.append(worktreePath)
-        }
-        return candidates
+        return lines.contains(".") ? [worktreePath] : []
+    }
+
+    // MARK: - Shell commands
+    //
+    // Every command the hook runs (the PR's "Shell access" section lists these).
+
+    /// Lists the non-hidden child directories holding a `.git`, then `.` when
+    /// the container holds one itself. Read-only. A missing container exits 1.
+    static func listRepoCandidatesCommand(worktreePath: String) -> String {
+        "cd \(shellQuote(worktreePath)) || exit 1; "
+            + "for d in *; do if [ -d \"$d\" ] && [ -e \"$d/.git\" ]; then printf '%s\\n' \"$d\"; fi; done; "
+            + "if [ -e .git ]; then printf '.\\n'; fi"
+    }
+
+    static func originCommand(repoPath: String) -> String {
+        "git -C \(shellQuote(repoPath)) config --get remote.origin.url"
+    }
+
+    static func fetchCommand(repoPath: String, number: String) -> String {
+        "git -C \(shellQuote(repoPath)) fetch origin refs/pull/\(number)/head"
+    }
+
+    static func checkoutCommand(repoPath: String) -> String {
+        "git -C \(shellQuote(repoPath)) checkout FETCH_HEAD"
     }
 
     // MARK: - Encoding helpers
@@ -199,23 +204,4 @@ final class Patrol42Hooks: Work42SessionHooks {
     static func shellQuote(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
-}
-
-// MARK: - Plugin entry-point ABI
-
-// The two @_cdecl symbols the app's dlopen/dlsym loader expects (mirrors
-// task42's work42_plugin_main / work42_plugin_sdk_version pair).
-// `nonisolated(unsafe)` local is required because MainActor.assumeIsolated
-// cannot return an UnsafeMutableRawPointer directly (not Sendable).
-
-@_cdecl("work42_plugin_sdk_version")
-public func work42_plugin_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_plugin_main")
-public func work42_plugin_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = PluginEntryPoint.register(Patrol42Hooks())
-    }
-    return result
 }

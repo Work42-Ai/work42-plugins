@@ -1,5 +1,6 @@
 // swift-tools-version: 6.2
 
+import Foundation
 import PackageDescription
 
 let package = Package(
@@ -56,8 +57,8 @@ let package = Package(
                 // and widgets compile at install time.
                 "linear42",
                 // patrol42 ships no compiled LinkSupport (it reuses the github
-                // plugin's widget) — its Plugin.swift compiles at install time,
-                // so the whole bundle is excluded from this package build.
+                // plugin's widget) — its extension compiles at install time, and
+                // its hook is built below as `Patrol42Hooks` when the SDK is present.
                 "patrol42",
             ],
             sources: [
@@ -72,3 +73,41 @@ let package = Package(
         ),
     ]
 )
+
+// patrol42's onCreate hook (patrol42/extension/Sources, minus `Extension.swift`, the extension's `@main`, which needs
+// ExtensionKit) built against the public SDK's Work42PluginKit: its tests, and the compat check that it compiles against
+// the SDK checkout. `WORK42_SDK_PATH` selects the checkout; otherwise the sibling `work42-sdk` next to this repository is
+// used. Without one these targets do not exist and nothing new is resolved.
+let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
+let work42SDKRoot = ProcessInfo.processInfo.environment["WORK42_SDK_PATH"]
+    .flatMap { $0.isEmpty ? nil : $0 }
+    ?? "\(packageRoot)/../work42-sdk"
+let hasSDK = FileManager.default.fileExists(atPath: "\(work42SDKRoot)/Work42PluginKit/Package.swift")
+    && FileManager.default.fileExists(atPath: "\(work42SDKRoot)/Work42UI/Package.swift")
+
+if hasSDK {
+    // Exactly what `work42 plugin build` passes swiftc, so the hook means the same thing in both builds.
+    let pluginSettings: [SwiftSetting] = [
+        .enableUpcomingFeature("ExistentialAny"),
+        .defaultIsolation(MainActor.self),
+    ]
+    package.dependencies += [
+        .package(path: "\(work42SDKRoot)/Work42PluginKit"),
+        .package(path: "\(work42SDKRoot)/Work42UI"),
+    ]
+    package.targets += [
+        .target(
+            name: "Patrol42Hooks",
+            dependencies: [.product(name: "Work42PluginKit", package: "Work42PluginKit")],
+            path: "patrol42/extension/Sources",
+            exclude: ["Extension.swift"],
+            swiftSettings: pluginSettings
+        ),
+        .testTarget(
+            name: "Patrol42HooksTests",
+            dependencies: ["Patrol42Hooks", .product(name: "Work42PluginKit", package: "Work42PluginKit")],
+            path: "Tests/Patrol42HooksTests",
+            swiftSettings: pluginSettings
+        ),
+    ]
+}
