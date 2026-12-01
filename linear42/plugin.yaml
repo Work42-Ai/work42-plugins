@@ -1,6 +1,6 @@
 manifest_version: 2
 name: linear42
-version: 1.0.6
+version: 1.1.0
 description: >
   The Linear-native task lifecycle, replacing task42. Provides the linear42
   workflow (Planning -> In-Progress -> Testing -> Human Review -> Done) with
@@ -12,7 +12,17 @@ description: >
   Shape: Discover -> Shape -> Design -> Ready) that shapes a feature, bug or
   other issue from the product perspective and designs it in Figma, with a
   "New Product Shape" create-intent and one skill per issue type. Configured
-  entirely from ~/.config/linear42/config.json.
+  entirely from ~/.config/linear42/config.json. Runs in its own extension
+  process; Work42 draws every widget's browser, signed in with the Browser
+  widget's login.
 author: work42
-sdk_version: 3.0.0
+sdk_version: 3.9.0
+runtime: extension
+extension_bundle_id: com.work42.linear42.extension
+file_access:
+  - path: ~/.config/linear42
+    mode: read
+permissions:
+  - name: run-commands
+    reason: Runs the Linear CLI (linear), signed in, to read the session's issues each poll (state, sub-issues, comments), move an issue to the state its session's stage maps to, post the plan approval and revoke comments, and look up an issue's title and branch when you start a Linear session.
 requires: [github, figma]

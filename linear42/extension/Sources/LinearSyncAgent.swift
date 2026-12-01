@@ -10,7 +10,10 @@
 //   6. retries the Linear approval stamp if a Work42 approval isn't stamped yet
 //   7. publishes the header chips
 // One `linear api` GraphQL call per poll feeds all of it. The `linear` CLI is the
-// only thing that talks to Linear.
+// only thing that talks to Linear, through `services.shell` (run-commands, the plugin's
+// deliberate shell exception); every command line is built by `LinearCommand`, which drops
+// any value read from storage that fails its check. Every call is fail-soft. It needs no
+// browser: a background agent gets none.
 //
 // WRITES go through the `storage_set` / `storage_delete` tools of the `work42-session`
 // server (`services.tools`), never through `services.storage`: the host binds a background
@@ -379,7 +382,7 @@ final class LinearSyncAgent: WidgetBackgroundAgent {
         for issue in issues {
             guard case .object? = await read("linear", "issues/\(issue.key)/spec_doc", services) else { continue }
             let body = "Plan approval revoked in Work42 by \(NSUserName()) — the plan needs approval again"
-            if !(await run("linear issue comment add \(shellQuote(issue.key)) --body \(shellQuote(withWork42Footer(body)))", services)) {
+            if !(await run(LinearCommand.addComment(key: issue.key, body: body), services)) {
                 allPosted = false
             }
         }
@@ -396,12 +399,13 @@ final class LinearSyncAgent: WidgetBackgroundAgent {
         warnings: inout [WidgetHeaderLabel]
     ) async -> Bool {
         if commentedApprovalAt[issue.key] != approvedAt {
-            let approver = string(await read("plan", "approved_by", services)) ?? "Work42"
+            let approver = sanitizedDisplayName(string(await read("plan", "approved_by", services))) ?? "Work42"
             var body = "Plan approved in Work42 by \(approver)"
-            if case .object(let doc)? = await read("linear", "issues/\(issue.key)/spec_doc", services), case .string(let url)? = doc["url"] {
+            if case .object(let doc)? = await read("linear", "issues/\(issue.key)/spec_doc", services),
+               let url = validLinearURL(string(doc["url"])) {
                 body += " — spec: \(url)"
             }
-            guard await run("linear issue comment add \(shellQuote(issue.key)) --body \(shellQuote(withWork42Footer(body)))", services) else { return false }
+            guard await run(LinearCommand.addComment(key: issue.key, body: body), services) else { return false }
             commentedApprovalAt[issue.key] = approvedAt
         }
         switch resolveStageState(stage: "In-Progress", teamKey: issue.teamKey, states: issue.states, stageStates: config.stageStates) {
@@ -431,7 +435,7 @@ final class LinearSyncAgent: WidgetBackgroundAgent {
     }
 
     private func documentSlug(_ issueKey: String, _ name: String, _ services: WidgetBackgroundServices) async -> String? {
-        if case .object(let doc)? = await read("linear", "issues/\(issueKey)/\(name)", services) { return string(doc["slug"]) }
+        if case .object(let doc)? = await read("linear", "issues/\(issueKey)/\(name)", services) { return validDocumentSlug(string(doc["slug"])) }
         return nil
     }
 
@@ -548,13 +552,12 @@ final class LinearSyncAgent: WidgetBackgroundAgent {
     }
 
     private func fetch(key: String, services: WidgetBackgroundServices) async -> FetchOutcome {
-        let variables = linearIssueVariablesJSON(
+        guard let command = LinearCommand.issueQuery(
             key: key,
             specSlug: await documentSlug(key, "spec_doc", services),
             testingSlug: await documentSlug(key, "testing_doc", services)
-        )
-        let command = "linear api \(shellQuote(linearIssueQuery)) --variables-json \(shellQuote(variables))"
-        guard let result = try? await services.shell.run(command: linearCLIPathPrefix + command) else { return .transient }
+        ) else { return .notFound }
+        guard let result = try? await services.shell.run(command: command) else { return .transient }
         switch result.exitCode {
         case 0:
             guard let data = result.stdout.data(using: .utf8), let payload = parseIssuePayload(data) else { return .transient }
@@ -567,11 +570,12 @@ final class LinearSyncAgent: WidgetBackgroundAgent {
     }
 
     private func updateState(_ key: String, to state: String, _ services: WidgetBackgroundServices) async -> Bool {
-        await run("linear issue update \(shellQuote(key)) --state \(shellQuote(state))", services)
+        await run(LinearCommand.updateState(key: key, state: state), services)
     }
 
-    private func run(_ command: String, _ services: WidgetBackgroundServices) async -> Bool {
-        guard let result = try? await services.shell.run(command: linearCLIPathPrefix + command) else { return false }
+    /// Runs one `LinearCommand` line; false when it was refused (a value failed its check), failed, or exited non-zero.
+    private func run(_ command: String?, _ services: WidgetBackgroundServices) async -> Bool {
+        guard let command, let result = try? await services.shell.run(command: command) else { return false }
         return result.exitCode == 0
     }
 

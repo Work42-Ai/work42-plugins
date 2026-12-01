@@ -1,18 +1,27 @@
-// Widget.swift — linear42's Spec widget.
+// LinearSpecWidget.swift — linear42's Spec widget, on the extension runtime (WOR-926).
 //
 // Renders the specs as the Linear Documents the Planner attached to the session's issues
 // (`linear/issues/<KEY>/spec_doc`), one tab per document, in a BrowserSurface on the user's linear.app
-// login, and owns the Approve Plan action — the human gate between Planning and In-Progress.
+// login, and owns the Approve Plan action — the human gate between Planning and In-Progress. Work42 draws
+// the browser (`Work42HostBrowserWidget`, spot "main"); the error bar and the approvals line sit above it,
+// "No spec yet" replaces it.
+//
+// APPROVE PLAN OUT OF PROCESS (SDK 3.9.0, WOR-936): the intent's audience, per-viewer state and
+// `onConfirmedTap` cross the process boundary, and `services.actor` is whoever pressed, so the button
+// works as it did in process: the owner approves and revokes, a reviewer signs off and takes it back, each
+// under their own person entry. The viewer-independent `isEnabled` / `isConfirmed` / `actionAreaTitle`
+// are the owner's; Work42 shows them only to a viewer it has no per-viewer state for yet.
 //
 // STORAGE (storageNamespace "plan"):
 //   linear/issue_keys              — the attached issue keys.
 //   linear/issues/<KEY>/spec_doc   — {slug,url}. Read-only here; written by the Planner.
 //   plan/subtasks     — the sub-issue mirror. Read-only here; Approve needs it non-empty.
-//   plan/approved_at  — ISO-8601; written by Approve Plan (the In-Progress gate's signal).
-//   plan/approved_by  — the approver's macOS username; written by Approve Plan.
+//   plan/approved     — per person: the owner's approval. plan/reviewed — per person: a reviewer's sign-off.
+//   plan/approved_at  — ISO-8601; written by the owner's Approve Plan (the In-Progress gate's signal).
+//   plan/approved_by  — the owner's display name; written by the owner's Approve Plan.
 //
-// Approve writes the two local keys through the `work42` CLI (session-scoped; also
-// re-checks the gates, which posts the "In-Progress is now available" message).
+// Approve writes the two local keys through the `work42-session` storage_set tool (session-scoped;
+// also re-checks the gates, which posts the "In-Progress is now available" message).
 // It deliberately does NOT touch Linear: the sync agent is the single writer to
 // Linear and stamps the approval (comment + In-Progress state) within one poll,
 // which keeps two writers from racing and double-commenting.
@@ -22,23 +31,15 @@ import Observation
 import SwiftUI
 import Work42PluginKit
 
-/// `linear/spec_doc` / `linear/testing_doc` — a Linear document reference.
-struct LinearDocRef: Equatable, Sendable {
-    var slug: String
-    var url: URL
-
-    init?(_ value: WidgetJSONValue?) {
-        guard case .object(let o)? = value,
-              case .string(let raw)? = o["url"], let url = URL(string: raw)
-        else { return nil }
-        self.url = url
-        if case .string(let slug)? = o["slug"] { self.slug = slug } else { self.slug = "" }
-    }
-}
-
 @Observable
 @MainActor
-final class LinearSpecWidget: Work42Widget, Work42BrowserBacked {
+final class LinearSpecWidget: Work42Widget, Work42HostBrowserWidget {
+
+    /// Work42 draws this widget's browser: one spot ("main"), the Browser widget's login ("browser").
+    static var hostBrowser: HostBrowserDeclaration { HostBrowserDeclaration() }
+
+    /// The `BrowserSurface` cache key, and the spot id Work42 fills (`hostBrowser.spotIDs`).
+    static let browserCacheKey = "main"
 
     // MARK: Work42Widget conformance
 
@@ -65,6 +66,9 @@ final class LinearSpecWidget: Work42Widget, Work42BrowserBacked {
     /// One button, for the owner and for reviewers, that reads and confirms differently for each of them: the owner's approval and a
     /// reviewer's sign-off are two entries under the same widget (`plan/approved`, `plan/reviewed`), each stored for the person who
     /// gave it. An agent and a member without the reviewer role get no button.
+    ///
+    /// The viewer-independent `isEnabled` / `isConfirmed` / `actionAreaTitle` are the owner's: what Work42 shows a viewer it
+    /// has no per-viewer state for yet (before `extension.viewers` arrives). Everyone it knows reads `perViewer`.
     var intents: [WidgetIntentSpec] {
         [
             WidgetIntentSpec(
@@ -73,8 +77,9 @@ final class LinearSpecWidget: Work42Widget, Work42BrowserBacked {
                 icon: "checkmark.seal.fill",
                 placement: [.palette, .actionArea],
                 actionAreaStyle: .labeled,
-                isEnabled: nil,
-                isConfirmed: nil,
+                isEnabled: { [weak self] in self?.ownerCanApprove ?? false },
+                isConfirmed: { [weak self] in self?.isApproved ?? false },
+                actionAreaTitle: { [weak self] in self?.ownerButtonTitle ?? "Approve Plan" },
                 onConfirmedTap: { [weak self] services in
                     await self?.revokeApproval(services: services)
                 },
@@ -117,6 +122,23 @@ final class LinearSpecWidget: Work42Widget, Work42BrowserBacked {
     func canApprove(for who: WidgetCollaborator) -> Bool {
         !docs.isEmpty && hasSubIssues && !hasApproved(who) && !isApproving
     }
+
+    // MARK: The owner's button for a viewer Work42 has no per-viewer state for
+
+    /// Whether the owner may approve: a spec, sub-issues, no approval yet (`plan/approved_at`, the gate signal; no viewer is
+    /// known here to look up under `plan/approved`).
+    var ownerCanApprove: Bool {
+        !docs.isEmpty && hasSubIssues && !isApproved && !isApproving
+    }
+
+    var ownerButtonTitle: String {
+        if isApproving { return "Approving…" }
+        return isApproved ? "Plan approved" : "Approve Plan"
+    }
+
+    /// Whether `who` is `WidgetCollaborator.solo` (id "local"): the actor of a press Work42 sent without one, and the Mac's
+    /// person when it is signed out. Its person entries are not keyed the way `approvers` is, so the gate signal decides.
+    private func isStandIn(_ who: WidgetCollaborator) -> Bool { who.id == WidgetCollaborator.solo.id }
 
     // MARK: Observed state
 
@@ -228,7 +250,7 @@ final class LinearSpecWidget: Work42Widget, Work42BrowserBacked {
         browserTask = nil
         pendingTabsCall?.cancel()
         pendingTabsCall = nil
-        BrowserSurfaceCache.shared.teardown(key: id)
+        BrowserSurfaceCache.shared.teardown(key: Self.browserCacheKey)
     }
 
     /// Hears the tab bar through services.browser. Documents come from the issues' storage, so "+" has nothing to add; "×"
@@ -262,7 +284,7 @@ final class LinearSpecWidget: Work42Widget, Work42BrowserBacked {
                 title: "Spec Document",
                 icon: "doc.text"
             ),
-            cacheKey: id
+            cacheKey: Self.browserCacheKey
         )
     }
 
@@ -291,6 +313,8 @@ final class LinearSpecWidget: Work42Widget, Work42BrowserBacked {
     private func approvePlan(services: SessionServices) async {
         let who = services.actor
         guard canApprove(for: who) else { return }
+        // The stand-in acts as the owner: approving twice must change nothing.
+        if isStandIn(who), !ownerCanApprove { return }
         isApproving = true
         errorMessage = nil
         defer { isApproving = false }
@@ -304,7 +328,9 @@ final class LinearSpecWidget: Work42Widget, Work42BrowserBacked {
         }
         if who.isOwner {
             // approved_by first: approved_at is the gate signal, and its write posts the nudge.
-            for (key, value) in [("approved_by", who.displayName), ("approved_at", now)] {
+            // The person who pressed, by the name Work42 knows them by. The stand-in is called "You": name the Mac's user instead.
+            let approver = isStandIn(who) ? NSUserName() : who.displayName
+            for (key, value) in [("approved_by", approver), ("approved_at", now)] {
                 do {
                     _ = try await services.tools.call(
                         server: "work42-session", tool: "storage_set",
@@ -349,17 +375,6 @@ final class LinearSpecWidget: Work42Widget, Work42BrowserBacked {
         }
         isApproved = false
         approvers.remove(who.id)
-    }
-
-    private func jsonString(_ value: String) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]),
-              let text = String(data: data, encoding: .utf8)
-        else { return "\"\"" }
-        return text
-    }
-
-    private func shellQuote(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }
 
@@ -420,18 +435,4 @@ private struct LinearSpecView: View {
             }
         }
     }
-}
-
-// MARK: - Widget entry-point ABI
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(LinearSpecWidget())
-    }
-    return result
 }

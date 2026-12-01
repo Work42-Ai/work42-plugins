@@ -1,4 +1,4 @@
-// Widget.swift — linear42's "My Linear Issues" widget.
+// LinearMyIssuesWidget.swift — linear42's "My Linear Issues" widget, on the extension runtime (WOR-926).
 //
 // A Home-surface browser widget on the user's assigned issues
 // (https://linear.app/<workspace>/my-issues/assigned, workspace from
@@ -15,9 +15,9 @@
 //              session's `linear/issue_ref` with the issue key, so its Issue tab
 //              loads that issue immediately.
 //
-// Linear42Config.swift / Linear42Logic.swift are verbatim copies of the
-// linear-issue widget's (widgets compile independently and cannot share a module);
-// Tests/LogicTests/run.sh fails if the copies drift.
+// Work42 draws the browser (`Work42HostBrowserWidget`, spot "main"); the config
+// notice replaces the surface. The title / branch lookup runs the `linear` CLI
+// through services.shell (`LinearCommand.launchLookup`), fail-soft.
 
 import Foundation
 import Observation
@@ -26,7 +26,13 @@ import Work42PluginKit
 
 @Observable
 @MainActor
-final class LinearMyIssuesWidget: Work42Widget, Work42BrowserBacked {
+final class LinearMyIssuesWidget: Work42Widget, Work42HostBrowserWidget {
+
+    /// Work42 draws this widget's browser: one spot ("main"), the Browser widget's login ("browser").
+    static var hostBrowser: HostBrowserDeclaration { HostBrowserDeclaration() }
+
+    /// The `BrowserSurface` cache key, and the spot id Work42 fills (`hostBrowser.spotIDs`).
+    static let browserCacheKey = "main"
 
     // MARK: Work42Widget conformance
 
@@ -94,10 +100,8 @@ final class LinearMyIssuesWidget: Work42Widget, Work42BrowserBacked {
 
     /// `"<KEY>: <title>"` and Linear's `branchName` from one fail-soft `linear api` lookup, else the bare
     /// key and no branch: a nicer name and branch when the CLI answers, never blocking or failing the launch.
-    private static func sessionLaunch(forKey key: String, services: SessionServices) async -> LinearSessionLaunch {
-        let query = "query($id: String!) { issue(id: $id) { title branchName } }"
-        let variables = "{\"id\":\"\(key)\"}"
-        let command = linearCLIPathPrefix + "linear api \(shellQuote(query)) --variables-json \(shellQuote(variables))"
+    static func sessionLaunch(forKey key: String, services: SessionServices) async -> LinearSessionLaunch {
+        guard let command = LinearCommand.launchLookup(key: key) else { return linearSessionLaunch(key: key, apiOutput: nil) }
         let result = try? await services.shell.run(command: command)
         return linearSessionLaunch(key: key, apiOutput: result?.exitCode == 0 ? result?.stdout : nil)
     }
@@ -118,7 +122,7 @@ final class LinearMyIssuesWidget: Work42Widget, Work42BrowserBacked {
         browserTask?.cancel()
         browserTask = nil
         browserState = BrowserTabsState()
-        BrowserSurfaceCache.shared.teardown(key: id)
+        BrowserSurfaceCache.shared.teardown(key: Self.browserCacheKey)
     }
 
     func makeView(services: SessionServices) -> AnyView {
@@ -150,7 +154,7 @@ final class LinearMyIssuesWidget: Work42Widget, Work42BrowserBacked {
                 title: "Linear",
                 icon: "list.bullet.rectangle"
             ),
-            cacheKey: id
+            cacheKey: Self.browserCacheKey
         )
     }
 }
@@ -196,18 +200,4 @@ private struct LinearMyIssuesView: View {
             }
         }
     }
-}
-
-// MARK: - Widget entry-point ABI
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(LinearMyIssuesWidget())
-    }
-    return result
 }

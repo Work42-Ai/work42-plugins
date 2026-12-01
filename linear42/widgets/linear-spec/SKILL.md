@@ -16,13 +16,17 @@ The full steps are in the `linear42-general` skill.
 
 ## Approve Plan
 
-The green **Approve Plan** action (action area and command palette) is the human gate between Planning and In-Progress. It is enabled only while a spec document is set on an attached issue, `plan/subtasks` (the sub-issue mirror) is non-empty, and `plan/approved_at` isn't set. Clicking it writes `plan/approved_by` (the macOS username) then `plan/approved_at` (ISO-8601); that second write re-checks the gates and the session receives "In-Progress is now available". Approving from the other side also works: moving the issue into a started state in Linear while in Planning.
+The green **Approve Plan** action (action area and command palette) is the human gate between Planning and In-Progress. It is enabled only while a spec document is set on an attached issue, `plan/subtasks` (the sub-issue mirror) is non-empty, and `plan/approved_at` isn't set. When the owner clicks it, it records their own `plan/approved` entry, then writes `plan/approved_by` (their name in Work42) then `plan/approved_at` (ISO-8601); that second write re-checks the gates and the session receives "In-Progress is now available". Approving from the other side also works: moving the issue into a started state in Linear while in Planning.
 
 The widget doesn't talk to Linear. Within one poll the sync agent (see `widget-linear-issue`) comments "Plan approved in Work42 by <user> — spec: <url>" on the issue, moves it to the In-Progress state and sets `linear/approval_stamped`.
 
 ## Revoking
 
-Once approved the button reads **Plan approved**. Tapping it asks to revoke; confirming deletes `plan/approved_at` and `plan/approved_by`. The sync agent then posts "Plan approval revoked in Work42 by <user>" on each issue with a spec and clears `linear/approval_stamped`. Each session has its own button state.
+Once approved the button reads **Plan approved**. Tapping it asks to revoke; confirming deletes the owner's `plan/approved` entry, then `plan/approved_at` and `plan/approved_by`. The sync agent then posts "Plan approval revoked in Work42 by <user>" on each issue with a spec and clears `linear/approval_stamped`. Each session has its own button state.
+
+## Reviewers
+
+The button is for the session's owners and for members with the **reviewer** role (and needs the widget's `approve` scope); agents and other members can't press it. A reviewer sees **Approve as reviewer**: pressing it records only their own sign-off (the per-person `plan/reviewed` entry) and reads **Approved as reviewer** for them alone; it doesn't write `plan/approved_at` or `plan/approved_by` and doesn't open the In-Progress gate. Tapping **Approved as reviewer** asks to take the sign-off back. The line above the browser counts both ("Owner 1 · Reviewers 2").
 
 ## Editing an approved spec
 

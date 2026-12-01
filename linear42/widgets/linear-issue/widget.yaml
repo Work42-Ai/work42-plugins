@@ -1,0 +1,5 @@
+id: linear-issue
+title: Issue Details
+description: The Linear issues attached to the session, one browser tab per issue, signed in with the Browser widget's login, with the background sync that mirrors sub-issues, approval and the session's stage with Linear.
+mcps: []
+skills: [linear42-general]

@@ -601,12 +601,6 @@
     },
     {
       "stage": "Discover",
-      "kind": "execute",
-      "pattern": "todo42 todos",
-      "action": "allow"
-    },
-    {
-      "stage": "Discover",
       "kind": "mcp",
       "pattern": "mcp__work42-session__storage_set(key=plan/*)",
       "action": "block"
@@ -1131,12 +1125,6 @@
       "stage": "Shape",
       "kind": "execute",
       "pattern": "linear issue update",
-      "action": "allow"
-    },
-    {
-      "stage": "Shape",
-      "kind": "execute",
-      "pattern": "todo42 todos",
       "action": "allow"
     },
     {
@@ -1669,12 +1657,6 @@
     },
     {
       "stage": "Design",
-      "kind": "execute",
-      "pattern": "todo42 todos",
-      "action": "allow"
-    },
-    {
-      "stage": "Design",
       "kind": "mcp",
       "pattern": "mcp__work42-session__storage_set(key=plan/*)",
       "action": "block"
@@ -2199,12 +2181,6 @@
       "stage": "Ready",
       "kind": "execute",
       "pattern": "linear issue update",
-      "action": "allow"
-    },
-    {
-      "stage": "Ready",
-      "kind": "execute",
-      "pattern": "todo42 todos",
       "action": "allow"
     },
     {

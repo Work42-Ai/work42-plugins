@@ -1,6 +1,5 @@
 // LinearBrandMark.swift — the Linear logo as a SwiftUI view, for widget empty / unbound states
-// (modelled on the Jira widget's JiraBrandMark). Byte-identical in all four linear42 widgets
-// (Tests/LogicTests/run.sh fails on drift). The image is `linearIconPNG` from Linear42Brand.swift;
+// (modelled on the Jira widget's JiraBrandMark). The image is `linearIconPNG` from Linear42Brand.swift;
 // if it ever fails to decode, the widget's old SF Symbol stands in so the state never renders blank.
 
 import AppKit
