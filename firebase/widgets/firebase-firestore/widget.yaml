@@ -1,0 +1,5 @@
+id: firebase-firestore
+title: Firebase Firestore
+description: The Firebase Console's Firestore pages, one browser tab per project in the shared Firebase project list, signed in with the Browser widget's login.
+mcps: []
+skills: [using-firebase, firebase-firestore, firebase-setup]

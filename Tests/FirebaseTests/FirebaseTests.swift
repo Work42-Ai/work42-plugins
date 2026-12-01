@@ -1,24 +1,29 @@
-// Logic tests for FirebaseProjectConfig / FirebaseProjectStore / parser / lister / picker model.
-// Plain executable (no XCTest), same shape as linear42's Tests/LogicTests. Exits non-zero on any failure.
+// Tests for the firebase plugin's extension sources (`Firebase` target, built against the SDK checkout): the project list
+// file and store, the CLI parser, lister and picker model, tabs and Console links, icons, skills, the plugin layout and
+// manifest, and the extension contract (host-drawn browser, nothing over it, the shell only for the Projects window).
+// Every test uses a temporary directory; the real ~/.work42/firebase/config.json is never touched.
+//
+// The logic groups were the plugin's former `Tests/LogicTests` executable; `check` keeps their messages as `#expect` comments.
 
 import CoreGraphics
 import Foundation
 import ImageIO
+import Testing
+import Work42Extension
+import Work42PluginKit
+@testable import Firebase
 
-nonisolated(unsafe) var failures = 0
-nonisolated(unsafe) var checks = 0
+/// The plugin folder (`<repo>/firebase`).
+nonisolated let pluginRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().appendingPathComponent("firebase")
 
-func check(_ condition: @autoclosure () -> Bool, _ message: String, line: Int = #line) {
-    checks += 1
-    if !condition() {
-        failures += 1
-        print("FAIL (line \(line)): \(message)")
-    }
+nonisolated func check(_ condition: @autoclosure () -> Bool, _ message: String, sourceLocation: SourceLocation = #_sourceLocation) {
+    #expect(condition(), Comment(rawValue: message), sourceLocation: sourceLocation)
 }
 
-func checkA(_ condition: @autoclosure () async -> Bool, _ message: String, line: Int = #line) async {
+func checkA(_ condition: @autoclosure () async -> Bool, _ message: String, sourceLocation: SourceLocation = #_sourceLocation) async {
     let passed = await condition()
-    check(passed, message, line: line)
+    check(passed, message, sourceLocation: sourceLocation)
 }
 
 func makeTempDirectory() -> URL {
@@ -27,7 +32,7 @@ func makeTempDirectory() -> URL {
     return dir
 }
 
-func entry(_ id: String, _ name: String? = nil) -> FirebaseProjectEntry {
+nonisolated func entry(_ id: String, _ name: String? = nil) -> FirebaseProjectEntry {
     FirebaseProjectEntry(projectId: id, displayName: name ?? id)
 }
 
@@ -47,13 +52,13 @@ func envelope(_ projects: [(String, String?)]) -> String {
 }
 
 /// A fake shell. Counts calls, records commands, optionally delays.
-final class FakeShell: @unchecked Sendable {
+nonisolated final class FakeShell: @unchecked Sendable {
     private let lock = NSLock()
     private var _calls: [String] = []
     private func record(_ command: String) { lock.lock(); _calls.append(command); lock.unlock() }
     var result: FirebaseShellResult
     var delayNanos: UInt64 = 0
-    var error: Error?
+    var error: (any Error)?
 
     init(_ result: FirebaseShellResult) { self.result = result }
 
@@ -226,9 +231,9 @@ func testConcurrentWriters() {
 // MARK: - Store / observer
 
 @MainActor
-func eventually(_ message: String, line: Int = #line, _ condition: () -> Bool) async {
+func eventually(_ message: String, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async {
     let reached = await waitUntil(condition)
-    check(reached, message, line: line)
+    check(reached, message, sourceLocation: sourceLocation)
 }
 
 @MainActor
@@ -546,58 +551,39 @@ func testProductCatalog() {
     check(p.navigationTarget(selected: "p2", loaded: "p1")?.absoluteString.contains("/project/p2/crashlytics") == true, "changed project navigates to this product's page")
 }
 
-// MARK: - Plugin layout and source sync
+// MARK: - Plugin layout (extension)
 
 func testWidgetLayout() {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let root = pluginRoot
     let fm = FileManager.default
     let widgetDirs = ((try? fm.contentsOfDirectory(atPath: root.appendingPathComponent("widgets").path)) ?? []).filter { $0.hasPrefix("firebase-") }.sorted()
     check(widgetDirs == FirebaseProduct.all.map(\.widgetId).sorted(), "one widget folder per catalog product, no extras: \(widgetDirs)")
-    let shared = ((try? fm.contentsOfDirectory(atPath: root.appendingPathComponent("shared").path)) ?? []).filter { $0.hasSuffix(".swift") }.sorted()
-    check(shared == ["FirebaseBrand.swift", "FirebaseConsoleWidget.swift", "FirebaseProduct.swift", "FirebaseProjectConfig.swift", "FirebaseProjectPicker.swift", "FirebaseTabs.swift"], "shared sources: \(shared)")
+    let sources = ((try? fm.contentsOfDirectory(atPath: root.appendingPathComponent("extension/Sources").path)) ?? []).sorted()
+    check(sources == ["Extension.swift", "FirebaseBrand.swift", "FirebaseConsoleWidget.swift", "FirebaseProduct.swift", "FirebaseProjectConfig.swift",
+                      "FirebaseProjectPicker.swift", "FirebaseTabs.swift"], "extension sources, once each: \(sources)")
+    for gone in ["shared", "scripts", "Tests"] {
+        check(!fm.fileExists(atPath: root.appendingPathComponent(gone).path), "no \(gone)/ any more (one extension module, no generated copies)")
+    }
     for product in FirebaseProduct.all {
-        let sources = root.appendingPathComponent("widgets/\(product.widgetId)/Sources")
-        for name in shared {
-            let copy = try? String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
-            let original = try? String(contentsOf: root.appendingPathComponent("shared/\(name)"), encoding: .utf8)
-            check(copy != nil && original != nil && copy!.hasSuffix(original!) && copy!.hasPrefix("// GENERATED by scripts/sync-widget-sources.py"),
-                  "\(product.widgetId) carries an up-to-date copy of \(name)")
-        }
-        // The installer copies Sources on its own: nothing may point outside it.
-        let wrapper = (try? String(contentsOf: sources.appendingPathComponent("Widget.swift"), encoding: .utf8)) ?? ""
-        check(wrapper.contains("FirebaseConsoleWidget(product: .\(product.id))"), "\(product.widgetId) registers its own product")
-        check(wrapper.contains("@_cdecl(\"work42_widget_sdk_version\")") && wrapper.contains("@_cdecl(\"work42_widget_main\")"), "\(product.widgetId) exports both loader symbols")
-        check(((try? fm.destinationOfSymbolicLink(atPath: sources.path)) == nil) && ((try? fm.contentsOfDirectory(atPath: sources.path)) ?? []).allSatisfy {
-            (try? fm.destinationOfSymbolicLink(atPath: sources.appendingPathComponent($0).path)) == nil }, "\(product.widgetId) Sources has no symlinks")
+        let folder = root.appendingPathComponent("widgets/\(product.widgetId)")
+        let entries = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
+        check(entries == ["SKILL.md", "widget.yaml"], "\(product.widgetId): only its skill and its declaration, no Sources: \(entries)")
+        // The declaration `work42 plugin package` needs for an extension widget (WOR-895).
+        let yaml = (try? String(contentsOf: folder.appendingPathComponent("widget.yaml"), encoding: .utf8)) ?? ""
+        let lines = Set(yaml.components(separatedBy: "\n"))
+        check(lines.contains("id: \(product.widgetId)") && lines.contains("title: \(product.title)"), "\(product.widgetId): widget.yaml keeps the id and title")
+        check(lines.contains("mcps: []") && lines.contains("skills: [using-firebase, firebase-\(product.id), firebase-setup]"),
+              "\(product.widgetId): widget.yaml declares no MCPs, the index, its product and the setup skills")
+        check(lines.contains { $0.hasPrefix("description: ") && $0.count > 40 }, "\(product.widgetId): widget.yaml has a description")
     }
-}
-
-func testSyncScriptDetectsDrift() {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    let scratch = makeTempDirectory()
-    defer { try? FileManager.default.removeItem(at: scratch) }
-    let copy = scratch.appendingPathComponent("firebase")
-    try! FileManager.default.copyItem(at: root, to: copy)
-    func runSync(_ args: [String]) -> Int32 {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        p.arguments = [copy.appendingPathComponent("scripts/sync-widget-sources.py").path] + args
-        p.standardOutput = FileHandle.nullDevice
-        try! p.run(); p.waitUntilExit()
-        return p.terminationStatus
+    // The extension's @main registers every product under its widget id, and nothing is a dylib any more.
+    let main = (try? String(contentsOf: root.appendingPathComponent("extension/Sources/Extension.swift"), encoding: .utf8)) ?? ""
+    check(main.contains("@main") && main.contains("Work42PluginExtension") && main.contains("FirebaseProduct.all.map")
+          && main.contains("ExtensionWidgetFactory(product.widgetId) { FirebaseConsoleWidget(product: product) }"), "Extension.swift registers the four widgets")
+    for name in sources {
+        let text = (try? String(contentsOf: root.appendingPathComponent("extension/Sources/\(name)"), encoding: .utf8)) ?? ""
+        check(!text.contains("@_cdecl"), "\(name): no dylib loader symbols")
     }
-    check(runSync(["--check"]) == 0, "committed copies are in sync")
-    let victim = copy.appendingPathComponent("widgets/firebase-firestore/Sources/FirebaseProduct.swift")
-    try! (try! String(contentsOf: victim, encoding: .utf8) + "// drift\n").write(to: victim, atomically: true, encoding: .utf8)
-    check(runSync(["--check"]) == 1, "--check fails on a stale copy")
-    check(runSync(["--check"]) == 1 && (try! String(contentsOf: victim, encoding: .utf8)).hasSuffix("// drift\n"), "--check never writes")
-    check(runSync([]) == 0 && runSync(["--check"]) == 0, "running the script repairs the drift")
-    try! FileManager.default.removeItem(at: copy.appendingPathComponent("widgets/firebase-auth/Sources/FirebaseProjectConfig.swift"))
-    check(runSync(["--check"]) == 1, "--check fails on a missing copy")
-    _ = runSync([])
-    try! "// GENERATED by scripts/sync-widget-sources.py from firebase/shared/Gone.swift\n".write(
-        to: copy.appendingPathComponent("widgets/firebase-auth/Sources/FirebaseGone.swift"), atomically: true, encoding: .utf8)
-    check(runSync(["--check"]) == 1, "--check fails on an orphaned generated copy")
 }
 
 // MARK: - Skills
@@ -610,7 +596,7 @@ func captures(_ pattern: String, in text: String) -> [String] {
 }
 
 func testSkills() {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let root = pluginRoot
     let fm = FileManager.default
     func read(_ relative: String) -> String? { try? String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8) }
     func frontmatter(_ text: String) -> [String: String]? {
@@ -715,7 +701,7 @@ func testSkills() {
 // MARK: - Manifest and package contract
 
 func testManifest() {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let root = pluginRoot
     let fm = FileManager.default
     let yaml = (try? String(contentsOf: root.appendingPathComponent("plugin.yaml"), encoding: .utf8)) ?? ""
     // Top-level scalar keys only; the description is a folded block.
@@ -725,19 +711,24 @@ func testManifest() {
         fields[String(line[..<colon])] = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
     }
     check(fields["manifest_version"] == "2", "manifest v2")
-    check(fields["name"] == "firebase" && fields["version"] == "0.2.2", "name and version 0.2.2 (\(fields["version"] ?? "none"))")
-    // The widgets conform to `Work42BrowserBacked` (WOR-644, WOR-645, SDK 2.12.0), so a device can read their tabs without a
-    // view. The manifest declares the SDK the plugin is built for: 2.16.0 / ABI 17 (the ABI the host requires exactly).
-    check(fields["sdk_version"] == "3.0.0" && fields["sdk_abi"] == nil, "SDK 3.0.0, no sdk_abi")
+    check(fields["name"] == "firebase" && fields["version"] == "0.3.0", "name and version 0.3.0 (\(fields["version"] ?? "none"))")
+    // The widgets run in the plugin's extension and Work42 draws their browsers (`Work42HostBrowserWidget`, SDK 3.8.0).
+    check(fields["sdk_version"] == "3.8.0" && fields["sdk_abi"] == nil, "SDK 3.8.0, no sdk_abi")
+    check(fields["runtime"] == "extension" && fields["extension_bundle_id"] == "com.work42.firebase.extension", "runtime extension with its bundle id")
     check(fields["requires"] == "[]", "requires nothing")
-    check(fields["global_skills"] == "using-firebase", "only the index skill is global")
+    // `work42 plugin package` refuses global_skills: the index skill is on every widget's widget.yaml instead.
+    check(fields["global_skills"] == nil && !yaml.contains("global_skills"), "no global_skills")
+    // The sandboxed extension reads and writes the shared list (and nothing else on disk); the shell is only for the CLI.
+    check(yaml.contains("file_access:\n  - path: ~/.work42/firebase\n    mode: read-write\n"), "file_access grants exactly ~/.work42/firebase, read-write")
+    check(yaml.contains("permissions:\n  - name: run-commands\n    reason: ") && yaml.contains("firebase projects:list"), "run-commands is declared with a reason naming the command")
+    check(!yaml.contains("full-disk-access") && !yaml.contains("app_groups"), "no broader access")
     // No session type, workflow, intents, MCP or compiled hooks: the plugin only adds widgets and skills.
     for absent in ["session-types", "workflows", "intents", "mcp", "Sources", "tab-templates"] {
         check(!fm.fileExists(atPath: root.appendingPathComponent(absent).path), "no \(absent) contribution")
     }
-    // Nothing that must be generated at install time is committed.
+    // Nothing that is built at install time is committed (an extension's widget.yaml is hand-written and is committed).
     let found = fm.enumerator(atPath: root.path)?.compactMap { $0 as? String } ?? []
-    check(!found.contains { $0.hasSuffix(".dylib") || $0.hasSuffix("widget.yaml") || $0.hasSuffix("firebase-debug.log") || $0.contains(".build/") }, "no build products committed")
+    check(!found.contains { $0.hasSuffix(".dylib") || $0.hasSuffix("firebase-debug.log") || $0.contains(".build/") || $0.hasSuffix(".appex") }, "no build products committed")
     // The README documents every released widget and skill.
     let readme = (try? String(contentsOf: root.appendingPathComponent("README.md"), encoding: .utf8)) ?? ""
     for product in FirebaseProduct.all {
@@ -872,8 +863,8 @@ func testIcons() {
     check(Set(FirebaseProduct.all.map(\.iconPNG)).count == 4, "no two products share an icon")
 
     // The embedded files document where they came from.
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    let header = (try? String(contentsOf: root.appendingPathComponent("shared/FirebaseBrand.swift"), encoding: .utf8)) ?? ""
+    let root = pluginRoot
+    let header = (try? String(contentsOf: root.appendingPathComponent("extension/Sources/FirebaseBrand.swift"), encoding: .utf8)) ?? ""
     for url in ["static/images/products/icons/build_auth.svg", "static/images/products/icons/run_analytics.svg",
                 "static/images/products/icons/build_firestore.svg", "static/images/products/icons/run_crashlytics.svg",
                 "static/downloads/brand-guidelines/SVG/logo-logomark.svg", "brand-guidelines"] {
@@ -1020,7 +1011,7 @@ func testLinks() {
 // MARK: - The read snippet in the skills
 
 func testSkillSnippets() {
-    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let root = pluginRoot
     var files = ["skills/firebase-setup", "skills/using-firebase"] + FirebaseProduct.all.flatMap { ["skills/firebase-\($0.id)", "widgets/\($0.widgetId)"] }
     files = files.map { $0 + "/SKILL.md" }
     func block(_ text: String) -> String? {
@@ -1066,28 +1057,218 @@ func testSkillSnippets() {
     check(run(try! String(contentsOf: url, encoding: .utf8)).stdout == "p1 - One\np2 - Two", "snippet reads what the plugin itself writes")
 }
 
-@main
-struct Runner {
-    @MainActor
-    static func main() async {
-        testConfigFile()
-        testSaveFailureKeepsPreviousFile()
-        testConcurrentWriters()
-        await testStore()
-        testParser()
-        await testLister()
-        await testCLIResolution()
-        await testPickerModel()
-        testProductCatalog()
-        testIcons()
-        testTabs()
-        testLinks()
-        testWidgetLayout()
-        testSyncScriptDetectsDrift()
-        testSkills()
-        testManifest()
-        testSkillSnippets()
-        print("\(checks) checks, \(failures) failures")
-        exit(failures == 0 ? 0 : 1)
+// MARK: - Suites (the former LogicTests groups)
+
+@Suite("Firebase logic", .serialized)
+struct FirebaseLogicTests {
+    @Test("config file: absent, version 1 and 2, normalisation, damaged files") func configFile() { testConfigFile() }
+    @Test("a failed save keeps the previous file") func saveFailure() { testSaveFailureKeepsPreviousFile() }
+    @Test("concurrent writers never tear the file") func concurrentWriters() { testConcurrentWriters() }
+    @Test("stores follow the file") func store() async { await testStore() }
+    @Test("projects:list JSON parser") func parser() { testParser() }
+    @Test("lister runs exactly its command and classifies failures") func lister() async { await testLister() }
+    @Test("the CLI is found from the app's minimal shell") func cliResolution() async { await testCLIResolution() }
+    @Test("project selection model") func pickerModel() async { await testPickerModel() }
+    @Test("product catalog and Console URLs") func productCatalog() { testProductCatalog() }
+    @Test("brand icons") func icons() { testIcons() }
+    @Test("tabs") func tabs() { testTabs() }
+    @Test("Console links") func links() { testLinks() }
+    @Test("plugin layout") func widgetLayout() { testWidgetLayout() }
+    @Test("skills") func skills() { testSkills() }
+    @Test("manifest and README") func manifest() { testManifest() }
+    @Test("the read snippet in the skills") func skillSnippets() { testSkillSnippets() }
+}
+
+// MARK: - Extension contract
+
+nonisolated struct StubComposer: WidgetComposerService {
+    func insert(text: String) async throws {}
+    func attach(sourceLabel: String, excerpt: String, body: String) async throws {}
+    func clearCommentableSelection() async throws {}
+}
+
+nonisolated struct StubIntents: WidgetIntentsService {
+    func execute(id: String, params: [String: WidgetJSONValue]) async throws {}
+}
+
+nonisolated struct StubPill: WidgetPillService {
+    func present(widgetId: String, sessionId: String) async throws {}
+    func dismiss(widgetId: String) async throws {}
+    func isPresented(widgetId: String) async throws -> Bool { false }
+}
+
+/// The widgets never use session storage (the project list is the file): every call is recorded as an issue.
+nonisolated struct UnusedStorage: WidgetStorageService {
+    func get(namespace: String, key: String) async throws -> WidgetJSONValue? { Issue.record("storage.get \(namespace)/\(key)"); return nil }
+    func list(namespace: String) async throws -> [String: WidgetJSONValue] { Issue.record("storage.list \(namespace)"); return [:] }
+    func set(key: String, value: WidgetJSONValue) async throws { Issue.record("storage.set \(key)") }
+    func delete(key: String) async throws { Issue.record("storage.delete \(key)") }
+}
+
+/// Records every command and answers with `result`.
+nonisolated final class RecordingShell: WidgetShellService, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _commands: [String] = []
+    let result: WidgetShellResult
+    init(_ result: WidgetShellResult) { self.result = result }
+    var commands: [String] { lock.withLock { _commands } }
+    func run(command: String) async throws -> WidgetShellResult {
+        lock.withLock { _commands.append(command) }
+        return result
+    }
+}
+
+/// The widget's browser as Work42 holds it: the tabs it was last given, the tab in front, and a way to press + and ×.
+nonisolated final class RecordingBrowser: BrowserTabsService, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _tabs: [BrowserTab] = []
+    private var _selected: UUID?
+    private let eventStream: AsyncStream<BrowserEvent>
+    private let eventContinuation: AsyncStream<BrowserEvent>.Continuation
+
+    init() { (eventStream, eventContinuation) = AsyncStream.makeStream(of: BrowserEvent.self) }
+
+    var currentTabs: [BrowserTab] { lock.withLock { _tabs } }
+    var selected: UUID? { lock.withLock { _selected } }
+    func send(_ event: BrowserEvent) { eventContinuation.yield(event) }
+
+    func setTabs(_ tabs: [BrowserTab]) async throws { lock.withLock { _tabs = tabs } }
+    func selectTab(_ id: UUID) async throws { lock.withLock { _selected = id } }
+    func updateTab(_ id: UUID, title: String?, url: URL?, icon: String?) async throws {}
+    var tabs: AsyncStream<BrowserTabsState> { AsyncStream { $0.finish() } }
+    var events: AsyncStream<BrowserEvent> { eventStream }
+}
+
+/// A store on a temporary config file holding `projects` (none: no file).
+func temporaryStore(_ projects: [FirebaseProjectEntry], in dir: URL) -> FirebaseProjectStore {
+    let url = dir.appendingPathComponent("config.json")
+    if !projects.isEmpty { try! FirebaseProjectConfig.save(projects, to: url) }
+    let store = FirebaseProjectStore(url: url, interval: 0.05)
+    store.reload()
+    return store
+}
+
+@MainActor
+@Suite("Firebase extension contract", .serialized)
+struct FirebaseExtensionTests {
+    init() { BrowserTabsRegistry.resolve = nil }
+
+    @Test("every widget is a Work42HostBrowserWidget with spot \"main\" on the shared \"browser\" login")
+    func hostBrowser() {
+        #expect(FirebaseConsoleWidget.hostBrowser == HostBrowserDeclaration(spotIDs: ["main"], dataStoreKey: "browser"))
+        #expect(FirebaseConsoleWidget.hostBrowser.spotIDs == [FirebaseConsoleWidget.browserCacheKey])
+        #expect(FirebaseConsoleWidget.hostBrowser.dataStoreKey == HostBrowserDeclaration.sharedDataStoreKey)
+    }
+
+    @Test("the handshake keeps each widget's id, title, icons and one Console link intent, and carries hostBrowser")
+    func handshake() {
+        let dir = makeTempDirectory(); defer { try? FileManager.default.removeItem(at: dir) }
+        for product in FirebaseProduct.all {
+            let description = ExtensionWidgetDescription(describing: FirebaseConsoleWidget(product: product, store: temporaryStore([], in: dir)))
+            #expect(description.id == product.widgetId)
+            #expect(description.title == product.title)
+            #expect(description.icon == product.icon)
+            #expect(description.iconImageData == product.iconPNG)
+            #expect(description.linkIntents.count == 1 && description.linkIntents.first?.count == 1, "\(product.id)")
+            #expect(description.linkIntents.first?.first?.value == product.linkPattern, "\(product.id): the Console link pattern")
+            #expect(description.intents.isEmpty && description.hasBackgroundAgent == false && description.mcps == nil)
+            #expect(description.hostBrowser == HostBrowserDeclaration())
+        }
+    }
+
+    @Test("the surface: first listed project's page on spot \"main\", the shared login, the full page; none while empty or invalid")
+    func surface() throws {
+        let dir = makeTempDirectory(); defer { try? FileManager.default.removeItem(at: dir) }
+        let listed = temporaryStore([entry("p1", "One"), entry("p2", "Two")], in: dir)
+        for product in FirebaseProduct.all {
+            let declaration = try #require(FirebaseConsoleWidget(product: product, store: listed).browserSurface)
+            #expect(declaration.cacheKey == "main")
+            #expect(declaration.spec.dataStoreKey == "browser" && declaration.spec.selector == "")
+            #expect(declaration.spec.title == product.title && declaration.spec.icon == product.icon)
+            if case .url(let url) = declaration.spec.source { #expect(url == product.consoleURL(projectId: "p1")) }
+            else { Issue.record("\(product.id): expected a static URL") }
+        }
+        let emptyDir = makeTempDirectory(); defer { try? FileManager.default.removeItem(at: emptyDir) }
+        #expect(FirebaseConsoleWidget(product: .auth, store: temporaryStore([], in: emptyDir)).browserSurface == nil)
+        try "oops".write(to: emptyDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+        let broken = FirebaseProjectStore(url: emptyDir.appendingPathComponent("config.json"))
+        broken.reload()
+        #expect(FirebaseConsoleWidget(product: .auth, store: broken).browserSurface == nil)
+    }
+
+    @Test("tabs go to Work42's browser through services.browser; × hides a project; + opens the Projects window, which runs only the lister")
+    func browserAndShell() async throws {
+        let dir = makeTempDirectory(); defer { try? FileManager.default.removeItem(at: dir) }
+        let browser = RecordingBrowser()
+        BrowserTabsRegistry.resolve = { _ in browser }
+        let shell = RecordingShell(WidgetShellResult(stdout: envelope([("p1", "One"), ("p3", "Three")]), stderr: "", exitCode: 0))
+        let widget = FirebaseConsoleWidget(product: .firestore, store: temporaryStore([entry("p1", "One"), entry("p2", "Two")], in: dir))
+        widget.activate(services: SessionServices(composer: StubComposer(), shell: shell, intents: StubIntents(), storage: UnusedStorage(),
+                                                  pill: StubPill(), sessionId: "s1"))
+        widget.storeChanged()
+        #expect(await waitUntil { browser.currentTabs.count == 2 })
+        #expect(browser.currentTabs.map(\.url) == ["p1", "p2"].map { FirebaseProduct.firestore.consoleURL(projectId: $0) })
+        #expect(browser.currentTabs.map(\.title) == ["One", "Two"])
+
+        browser.send(.tabClosed(browser.currentTabs[1].id))
+        #expect(await waitUntil { widget.hidden == ["p2"] })
+        #expect(widget.descriptors.map(\.key) == ["p1"])
+
+        browser.send(.newTabRequested)
+        #expect(await waitUntil { widget.selectionModel != nil })
+        await widget.selectionModel?.refresh()
+        #expect(shell.commands == [FirebaseProjectLister.command], "the Projects window runs exactly the lister: \(shell.commands)")
+        #expect(widget.selectionModel?.rows.map(\.id) == ["p1", "p3", "p2"])
+
+        widget.deactivate()
+        #expect(widget.selectionModel == nil && widget.hidden.isEmpty)
+        BrowserTabsRegistry.resolve = nil
+    }
+
+    @Test("an unlisted project's Console link opens a temporary tab; another product's link is ignored")
+    func openLink() {
+        let dir = makeTempDirectory(); defer { try? FileManager.default.removeItem(at: dir) }
+        let widget = FirebaseConsoleWidget(product: .auth, store: temporaryStore([entry("p1")], in: dir))
+        widget.openLink(URL(string: "https://console.firebase.google.com/project/p1/firestore")!)
+        #expect(widget.temporary == nil)
+        let link = URL(string: "https://console.firebase.google.com/project/stranger/authentication/providers")!
+        widget.openLink(link)
+        #expect(widget.temporary == FirebaseTemporaryTab(projectId: "stranger", url: link))
+        #expect(widget.descriptors.last?.key == "temp:stranger")
+    }
+
+    @Test("nothing is drawn over the browser: the Projects button is in a bar under it and the window is a sheet")
+    func nothingOverTheBrowser() {
+        let source = (try? String(contentsOf: pluginRoot.appendingPathComponent("extension/Sources/FirebaseConsoleWidget.swift"), encoding: .utf8)) ?? ""
+        let view = source.components(separatedBy: "private struct FirebaseConsoleView").last ?? ""
+        #expect(!view.contains(".overlay") && !view.contains("ZStack"), "no overlay or ZStack in the widget's view")
+        let body = view.components(separatedBy: "private var content").first ?? ""
+        let content = body.range(of: "content\n")?.lowerBound, pill = body.range(of: "FirebaseProjectsPill")?.lowerBound
+        #expect(body.contains("VStack(spacing: 0)") && content != nil && pill != nil && content! < pill!, "the pill comes after the surface in a VStack")
+        #expect(body.contains(".sheet("), "the selection window is a sheet")
+    }
+
+    @Test("the shell is used in one place only: the Projects window's fixed lister command")
+    func shellUse() {
+        var uses: [String] = []
+        let dir = pluginRoot.appendingPathComponent("extension/Sources")
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] {
+            let text = (try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)) ?? ""
+            for line in text.components(separatedBy: "\n") where line.contains("services.shell") || line.contains("shell.run(") {
+                if !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") { uses.append("\(name): \(line.trimmingCharacters(in: .whitespaces))") }
+            }
+        }
+        // `let shell = services.shell` and the one `shell.run(command:)` in openSelection, whose command is the lister's constant
+        // (checked in browserAndShell): nothing from storage, the config file or an agent reaches a command line.
+        #expect(uses.count == 2 && uses.allSatisfy { $0.hasPrefix("FirebaseConsoleWidget.swift") }, "\(uses)")
+    }
+
+    @Test("the config path is the real home's ~/.work42/firebase/config.json, not the sandbox container")
+    func realHome() throws {
+        let entry = try #require(getpwuid(getuid()))
+        let home = String(cString: try #require(entry.pointee.pw_dir))
+        #expect(FirebaseProjectConfig.realHome.path == home)
+        #expect(FirebaseProjectConfig.defaultURL.path == home + "/.work42/firebase/config.json")
+        #expect(!FirebaseProjectConfig.defaultURL.path.contains("/Library/Containers/"))
     }
 }

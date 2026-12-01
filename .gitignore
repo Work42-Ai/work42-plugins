@@ -4,6 +4,7 @@ widget.yaml
 !figma/widgets/*/widget.yaml
 !jira/widgets/*/widget.yaml
 !github/widgets/*/widget.yaml
+!firebase/widgets/*/widget.yaml
 .DS_Store
 .build/
 *.profraw

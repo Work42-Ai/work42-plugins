@@ -55,6 +55,9 @@ let package = Package(
                 // figma ships no compiled LinkSupport either: its extension compiles at install time, and its widget is
                 // built below as `Figma` when the SDK is present.
                 "figma",
+                // firebase ships no compiled LinkSupport either: its extension compiles at install time, and its widgets
+                // are built below as `Firebase` when the SDK is present.
+                "firebase",
             ],
             sources: [
                 "github/extension/Sources/GitHubLinkSupport.swift",
@@ -68,7 +71,7 @@ let package = Package(
     ]
 )
 
-// patrol42's onCreate hook, figma's widget, jira's two widgets and github's two widgets (`<plugin>/extension/Sources`, minus `Extension.swift`, the extension's
+// patrol42's onCreate hook, figma's widget, jira's two widgets, github's two widgets and firebase's four widgets (`<plugin>/extension/Sources`, minus `Extension.swift`, the extension's
 // `@main`, which needs ExtensionKit) built against the public SDK's Work42PluginKit: their tests, and the compat check that
 // they compile against the SDK checkout. `WORK42_SDK_PATH` selects the checkout; otherwise the sibling `work42-sdk` next to this repository is
 // used. Without one these targets do not exist and nothing new is resolved.
@@ -163,6 +166,26 @@ if hasSDK {
                 .product(name: "Work42Extension", package: "Work42Extension"),
             ],
             path: "Tests/GitHubTests",
+            swiftSettings: pluginSettings
+        ),
+        .target(
+            name: "Firebase",
+            dependencies: [
+                .product(name: "Work42PluginKit", package: "Work42PluginKit"),
+                .product(name: "Work42UI", package: "Work42UI"),
+            ],
+            path: "firebase/extension/Sources",
+            exclude: ["Extension.swift"],
+            swiftSettings: pluginSettings
+        ),
+        .testTarget(
+            name: "FirebaseTests",
+            dependencies: [
+                "Firebase",
+                .product(name: "Work42PluginKit", package: "Work42PluginKit"),
+                .product(name: "Work42Extension", package: "Work42Extension"),
+            ],
+            path: "Tests/FirebaseTests",
             swiftSettings: pluginSettings
         ),
     ]

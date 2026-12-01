@@ -39,6 +39,7 @@ plugin is installed. Install the required ones first:
 | `task42` | `github` | task lifecycle session type |
 | `linear42` | `github`, `figma` | needs the `linear` CLI (`brew install schpet/tap/linear`, `linear auth login`) and `~/.config/linear42/config.json` |
 | `patrol42` | `github` | code-review session type |
+| `firebase` | – | the Projects window needs the `firebase` CLI signed in (`npm install -g firebase-tools`, `firebase login`) |
 
 ## Plugin bundle format
 
@@ -180,6 +181,13 @@ So are github's (`GitHub`, `GitHubTests`). Its link support (`GitHubLinkSupport.
 
 ```bash
 WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter GitHubTests
+```
+
+firebase's four widgets (`firebase/extension/Sources`, runtime extension, SDK 3.8.0) are built and tested the same way
+(`Firebase`, `FirebaseTests`):
+
+```bash
+WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter FirebaseTests
 ```
 
 ## Installing a plugin
