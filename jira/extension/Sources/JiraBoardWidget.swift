@@ -1,4 +1,4 @@
-// Widget.swift — jira-my-issues widget (feat/plugings-implementation.16).
+// JiraBoardWidget.swift — jira-my-issues widget (feat/plugings-implementation.16), on the extension runtime (WOR-925).
 //
 // Reworked from a REST/credential-form list widget to a Home-surface browser
 // widget that pins the user's Jira board URL via a BrowserSurface.
@@ -17,8 +17,12 @@
 //                     dataStoreKey: "browser" (shared cookie store with the
 //                                   regular Browser widget — sign in once)
 //                     title:        "Jira"
-//                     cacheKey:     id ("jira-my-issues")
-//                   An "Edit board" overlay opens a pre-filled editor. Saving
+//                     cacheKey:     "main" (the spot Work42 fills with this
+//                                   instance's browser; Work42 caches it under
+//                                   the widget id, "jira-my-issues")
+//                   An "Edit board" button in a bar UNDER the browser (never
+//                   over it: Work42's browser is stacked above the spot and
+//                   would hide it) opens a pre-filled editor sheet. Saving
 //                   replaces the stored URL in place; removing it is a separate
 //                   destructive action. The widget keeps the state of
 //                   services.browser so the action-area intent can read the
@@ -84,7 +88,7 @@ private func isJiraIssueKey(_ s: String) -> Bool {
 /// Precedence: the `selectedIssue` query param wins (the most specific
 /// "currently open" marker), then `/browse/<KEY>`, then the last key-shaped
 /// path segment. Returns the uppercased key, or nil when the URL names no issue.
-private func jiraIssueKey(from urlString: String) -> String? {
+func jiraIssueKey(from urlString: String) -> String? {
     guard let comps = URLComponents(string: urlString) else { return nil }
 
     // 1. Query string — `selectedIssue` is Jira's canonical marker for an issue
@@ -115,7 +119,7 @@ private func jiraIssueKey(from urlString: String) -> String? {
 /// the opened session, so its Jira browser loads the ISSUE itself — not the
 /// board/backlog the modal was opened over. Falls back to `original` when the
 /// host can't be resolved.
-private func canonicalJiraIssueURL(key: String, from original: String) -> String {
+func canonicalJiraIssueURL(key: String, from original: String) -> String {
     guard let comps = URLComponents(string: original),
           let scheme = comps.scheme, let host = comps.host else { return original }
     var base = "\(scheme)://\(host)"
@@ -132,7 +136,13 @@ private func canonicalJiraIssueURL(key: String, from original: String) -> String
 ///   jira-my-issues/board — string, the pinned Jira board URL.
 @Observable
 @MainActor
-final class JiraBoardWidget: Work42Widget, Work42BrowserBacked {
+final class JiraBoardWidget: Work42Widget, Work42HostBrowserWidget {
+
+    /// Work42 draws this widget's browser: one spot ("main"), the Browser widget's login ("browser").
+    static var hostBrowser: HostBrowserDeclaration { HostBrowserDeclaration() }
+
+    /// The `BrowserSurface` cache key, and the spot id Work42 fills (`hostBrowser.spotIDs`).
+    static let browserCacheKey = "main"
 
     // MARK: - Work42Widget conformance
 
@@ -273,7 +283,7 @@ final class JiraBoardWidget: Work42Widget, Work42BrowserBacked {
         browserState = BrowserTabsState()
         showingBoardEditor = false
         isLoading = false
-        BrowserSurfaceCache.shared.teardown(key: id)
+        BrowserSurfaceCache.shared.teardown(key: Self.browserCacheKey)
     }
 
     // MARK: - makeView
@@ -299,7 +309,7 @@ final class JiraBoardWidget: Work42Widget, Work42BrowserBacked {
                 title: "Jira",
                 icon: "ticket"
             ),
-            cacheKey: id
+            cacheKey: Self.browserCacheKey
         )
     }
 
@@ -344,11 +354,18 @@ final class JiraBoardWidget: Work42Widget, Work42BrowserBacked {
             return "Failed to save board URL: \(error.localizedDescription)"
         }
 
-        if boardURL != url {
+        let changed = boardURL != url
+        if changed {
             browserState = BrowserTabsState()
-            BrowserSurfaceCache.shared.teardown(key: id)
+            BrowserSurfaceCache.shared.teardown(key: Self.browserCacheKey)
         }
         boardURL = url
+        if changed {
+            // In an extension the cache above is the extension's own (empty): the browser on screen is Work42's, so point it at
+            // the new board explicitly. In process this lands on the rebuilt surface and changes nothing.
+            let tab = BrowserTab(url: url, title: "Jira", icon: "ticket")
+            try? await services.browser.setTabs([tab])
+        }
         return nil
     }
 
@@ -390,7 +407,9 @@ private struct JiraBoardWidgetMainView: View {
 // MARK: - JiraBoardBrowserView
 
 /// Renders the BrowserSurface for the pinned Jira board URL, with an
-/// "Edit board" overlay that opens a pre-filled editor.
+/// "Edit board" bar under it that opens a pre-filled editor. The bar is below
+/// the surface, never over it: Work42 stacks its browser above the surface's
+/// frame, so anything drawn there would be hidden.
 /// The widget keeps the browser's state (`services.browser`) so the "Start Task Session" intent can read the current page URL.
 @MainActor
 private struct JiraBoardBrowserView: View {
@@ -398,22 +417,26 @@ private struct JiraBoardBrowserView: View {
     let url: URL
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        VStack(spacing: 0) {
             if let declaration = widget.browserSurface {
                 BrowserSurface(declaration)
             }
 
-            // Editing no longer clears first: the current URL is seeded into a
-            // sheet and replaced only after validation succeeds.
-            Button {
-                widget.showingBoardEditor = true
-            } label: {
-                Label("Edit board", systemImage: "pencil")
-                    .font(.system(size: 11, weight: .medium))
+            HStack {
+                Spacer()
+                // Editing no longer clears first: the current URL is seeded into a
+                // sheet and replaced only after validation succeeds.
+                Button {
+                    widget.showingBoardEditor = true
+                } label: {
+                    Label("Edit board", systemImage: "pencil")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .padding(DT.s8)
+            .padding(.horizontal, DT.s8)
+            .padding(.vertical, DT.s4)
         }
         .sheet(isPresented: Binding(
             get: { widget.showingBoardEditor },
@@ -589,25 +612,6 @@ private struct JiraBrandMark: View {
                 .foregroundStyle(DT.textTertiary)
         }
     }
-}
-
-// MARK: - Widget entry-point ABI
-
-// The two @_cdecl symbols the app's dlopen/dlsym loader expects.
-// `nonisolated(unsafe)` local is required because MainActor.assumeIsolated
-// cannot return an UnsafeMutableRawPointer directly (not Sendable — see
-// reference_cdecl_mainactor_assumeisolated_pointer_sendable in MEMORY.md).
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(JiraBoardWidget())
-    }
-    return result
 }
 
 // PATH enrichment for the fail-soft `acli` calls (session-name lookup and the

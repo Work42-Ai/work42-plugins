@@ -125,9 +125,10 @@ work42-plugins/
     tab-templates/
       github-review.json   "GitHub Review" template (UUID 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d)
   jira/                Jira plugin bundle
-    plugin.yaml
+    plugin.yaml            runtime: extension, SDK 3.8.0 (needs run-commands for the optional acli)
+    extension/Sources/     the two widgets (Work42HostBrowserWidget) and the extension's @main
     widgets/
-      jira/            Jira issue browser widget
+      jira/            Jira issue browser widget (widget.yaml + SKILL.md)
       jira-my-issues/  Home-surface board browser widget: pinned Jira board URL, no API token
     skills/
       using-jira/      Plugin-level skill: using both Jira widgets together
@@ -165,6 +166,12 @@ against the public SDK (the sibling `work42-sdk` checkout, or `WORK42_SDK_PATH`)
 
 ```bash
 WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter Patrol42HooksTests
+```
+
+jira's widgets are built and tested the same way (`JiraWidgets`, `JiraWidgetsTests`):
+
+```bash
+WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter JiraWidgetsTests
 ```
 
 ## Installing a plugin

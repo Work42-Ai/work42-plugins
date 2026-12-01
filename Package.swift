@@ -25,13 +25,9 @@ let package = Package(
                 "github/widgets/github/SKILL.md",
                 "github/widgets/github/Sources/Widget.swift",
                 "github/widgets/github-prs",
-                "jira/README.md",
-                "jira/plugin.yaml",
-                "jira/skills",
-                "jira/tab-templates",
-                "jira/widgets/jira/SKILL.md",
-                "jira/widgets/jira/Sources/Widget.swift",
-                "jira/widgets/jira-my-issues",
+                // jira ships no compiled LinkSupport any more: its extension compiles at install time, and its widgets
+                // (link pattern included) are built below as `JiraWidgets` when the SDK is present.
+                "jira",
                 "task42/README.md",
                 "task42/plugin.yaml",
                 "task42/workflows/task42.json",
@@ -59,7 +55,6 @@ let package = Package(
             ],
             sources: [
                 "github/widgets/github/Sources/GitHubLinkSupport.swift",
-                "jira/widgets/jira/Sources/JiraLinkSupport.swift",
             ]
         ),
         .testTarget(
@@ -70,7 +65,7 @@ let package = Package(
     ]
 )
 
-// patrol42's onCreate hook and figma's widget (`<plugin>/extension/Sources`, minus `Extension.swift`, the extension's
+// patrol42's onCreate hook, figma's widget and jira's two widgets (`<plugin>/extension/Sources`, minus `Extension.swift`, the extension's
 // `@main`, which needs ExtensionKit) built against the public SDK's Work42PluginKit: their tests, and the compat check that
 // they compile against the SDK checkout. `WORK42_SDK_PATH` selects the checkout; otherwise the sibling `work42-sdk` next to this repository is
 // used. Without one these targets do not exist and nothing new is resolved.
@@ -126,6 +121,20 @@ if hasSDK {
                 .product(name: "Work42Extension", package: "Work42Extension"),
             ],
             path: "Tests/FigmaTests",
+            swiftSettings: pluginSettings
+        ),
+        .target(
+            name: "JiraWidgets",
+            dependencies: [.product(name: "Work42PluginKit", package: "Work42PluginKit"),
+                           .product(name: "Work42UI", package: "Work42UI")],
+            path: "jira/extension/Sources",
+            exclude: ["Extension.swift"],
+            swiftSettings: pluginSettings
+        ),
+        .testTarget(
+            name: "JiraWidgetsTests",
+            dependencies: ["JiraWidgets", .product(name: "Work42PluginKit", package: "Work42PluginKit")],
+            path: "Tests/JiraWidgetsTests",
             swiftSettings: pluginSettings
         ),
     ]

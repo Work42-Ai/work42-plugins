@@ -1,12 +1,18 @@
 manifest_version: 2
 name: jira
-version: 1.0.2
+version: 1.1.0
 description: >
   Jira integration for Work42. Provides the Jira issue browser widget
   (renders the issue linked to the current session) and the jira-my-issues
   list widget (all your assigned issues with one-click work session launch).
   Includes a Jira Work tab template and a plugin skill that explains how the
-  two widgets work together.
+  two widgets work together. Runs in its own extension process; Work42 draws
+  both widgets' browsers, signed in with the Browser widget's login.
 author: work42
-sdk_version: 3.0.0
+sdk_version: 3.8.0
+runtime: extension
+extension_bundle_id: com.work42.jira.extension
+permissions:
+  - name: run-commands
+    reason: Runs Atlassian's Jira CLI (acli), when it is installed, to show issue status and labels, name sessions after the issue and count your open issues.
 requires: []

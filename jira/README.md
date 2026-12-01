@@ -8,22 +8,49 @@ list (all your assigned issues with one-click work session launch).
 
 ```
 jira/
-  plugin.yaml                   plugin metadata (name, version, sdk_version)
+  plugin.yaml                   runtime: extension, SDK 3.8.0, permissions (run-commands)
+  extension/Sources/            the extension, compiled at install time (WOR-925)
+    Extension.swift             @main: the two widget factories
+    JiraWidget.swift            widget:jira + its background agent (issue chips)
+    JiraBoardWidget.swift       widget:jira-my-issues + its background agent ("N assigned")
+    JiraLinkSupport.swift       the Atlassian Cloud Open Link pattern
   widgets/
-    jira/                       the jira issue browser widget
-      Sources/Widget.swift      Work42Widget implementation + @_cdecl entry points
-      SKILL.md                  agent-facing skill: storage convention + CLI usage
-    jira-my-issues/             the jira-my-issues list widget (subtask .11)
-      README.md                 scaffold stub — Widget.swift added by subtask .11
+    jira/                       widget.yaml (id, title, skills) + SKILL.md
+    jira-my-issues/             widget.yaml + SKILL.md + README.md
   skills/
-    using-jira/
-      SKILL.md                  plugin-level skill: how both widgets work together
+    using-jira/                 plugin-level skill: how both widgets work together
+    using-jira-cli/             operating Jira through Atlassian's acli
   tab-templates/
     jira-work.json              UserTabTemplate: "Jira Work" (UUID 2b3c4d5e-…)
 ```
 
-`widget.yaml` and built `.dylib` files are generated at install time — never
-hand-edit or commit them.
+## Runtime
+
+jira runs in its own extension process (`runtime: extension`, SDK 3.8.0). Both
+widgets are browser-based (`Work42HostBrowserWidget`): each `BrowserSurface` is
+a spot (`"main"`) that Work42 fills with that widget instance's own browser,
+signed in with the Browser widget's login (`"browser"` data store), and visible
+to agents, the iPad mirror and snapshots. Nothing is drawn over a surface: the
+board's "Edit board" button sits in a bar under the browser, and the attach and
+edit forms are sheets.
+
+**Shell access (deliberate exception).** There is no typed Jira service, and
+Jira's REST API would need credentials the plugin does not have (sign-in is the
+shared browser login). So the optional enrichments use Atlassian's `acli`
+through `services.shell`, which needs the `run-commands` permission: issue chip
+status and labels, the session name "KEY: summary", and the "N assigned" chip.
+Every call is fail-soft: without `acli`, or with the permission refused, chips
+show the key only and sessions are named after the key. The one-time "acli
+missing" notice goes through Work42's `event_post` tool, not the shell.
+
+## Tests
+
+The widgets are built and tested by this repository's `Package.swift` against
+the public SDK (the sibling `work42-sdk` checkout, or `WORK42_SDK_PATH`):
+
+```bash
+WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter JiraWidgetsTests
+```
 
 ## What the widgets do
 
