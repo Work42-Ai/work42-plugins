@@ -1,6 +1,14 @@
-// Widget.swift — github-prs widget (feat/plugings-implementation.17)
+// GitHubPRsWidget.swift — github-prs widget (feat/plugings-implementation.17), on the extension runtime (WOR-924).
 //
 // REWORK: Replaces the old gh-list approach entirely.
+//
+// EXTENSION RUNTIME (SDK 3.8.0): the BrowserSurface (cache key "main") is the
+// spot Work42 fills with this widget instance's own browser
+// (Work42HostBrowserWidget). Its login store stays this widget's own "github"
+// store, declared in `hostBrowser` and honoured by Work42, exactly as before
+// (the standard store is "browser", the Browser widget's login). Nothing is
+// drawn over the surface: the loading and error views replace it, and the
+// add-repository form is a sheet.
 //
 // DESIGN (settled with Yan):
 //   A HOME-surface browser widget that renders ONE TAB PER WORKSPACE REPOSITORY
@@ -68,7 +76,7 @@ enum GitHubPRsLoadState: Sendable {
 
 // MARK: - GitHub remote URL parsing
 //
-// Mirrors Work42Core.GitRemote — inlined here because widget dylibs link only
+// Mirrors Work42Core.GitRemote — inlined here because the extension links only
 // Work42UI + Work42PluginKit. Any format changes there should be kept in sync.
 
 /// Parse a git remote URL into (owner, repo). Returns nil for non-GitHub URLs.
@@ -116,7 +124,10 @@ private func splitGitHubOwnerRepo(_ path: String) -> (owner: String, repo: Strin
     guard parts.count >= 2 else { return nil }
     let owner = String(parts[0]).lowercased()
     let repo  = String(parts[1]).lowercased()
-    guard !owner.isEmpty, !repo.isEmpty else { return nil }
+    // GitHub-shaped names only: the slug reaches `gh … --repo` on a command line, and
+    // remotes and stored repositories (`github-prs/repos`, which agents also write) are
+    // not trusted.
+    guard isSafeGitHubName(owner), isSafeGitHubName(repo) else { return nil }
     return (owner, repo)
 }
 
@@ -146,9 +157,11 @@ private func githubPRReference(_ urlString: String) -> (ownerRepo: String, numbe
     else { return nil }
     let parts = url.pathComponents.filter { $0 != "/" }
     // Expected: ["owner", "repo", "pull", "N", ...]
+    // Owner and repository are validated: the reference reaches `gh … --repo` on a command line.
     guard parts.count >= 4,
           parts[2].lowercased() == "pull",
-          let number = Int(parts[3])
+          let number = Int(parts[3]), number > 0,
+          isSafeGitHubName(parts[0]), isSafeGitHubName(parts[1])
     else { return nil }
     return ("\(parts[0].lowercased())/\(parts[1].lowercased())", number)
 }
@@ -170,7 +183,15 @@ private let enrichedPathPrefix = "export PATH=\"$PATH:/opt/homebrew/bin:/usr/loc
 /// file-shaped `.git`, s8).
 @Observable
 @MainActor
-final class GitHubPRsWidget: Work42Widget, Work42BrowserBacked {
+final class GitHubPRsWidget: Work42Widget, Work42HostBrowserWidget {
+
+    /// Work42 draws this widget's browser: one spot ("main"), with this widget's own "github" login store, as in process.
+    static var hostBrowser: HostBrowserDeclaration { HostBrowserDeclaration(dataStoreKey: dataStoreKey) }
+
+    /// The `BrowserSurface` cache key, and the spot id Work42 fills (`hostBrowser.spotIDs`).
+    static let browserCacheKey = "main"
+    /// This widget's own login store (not the Browser widget's "browser").
+    static let dataStoreKey = "github"
 
     // MARK: - Work42Widget conformance
 
@@ -235,7 +256,7 @@ final class GitHubPRsWidget: Work42Widget, Work42BrowserBacked {
                     var prTitle = "PR #\(reference.number)"
                     if let result = try? await svc.shell.run(command:
                         "\(ghReviewPathPrefix) && gh pr view \(reference.number) "
-                        + "--repo \(reference.ownerRepo) --json title,headRefName,isCrossRepository"
+                        + "--repo '\(reference.ownerRepo)' --json title,headRefName,isCrossRepository"
                     ), result.exitCode == 0,
                        let data = result.stdout.data(using: .utf8),
                        let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -328,7 +349,7 @@ final class GitHubPRsWidget: Work42Widget, Work42BrowserBacked {
         browserState = BrowserTabsState()
         loadState = .loading
         showingAddRepoForm = false
-        BrowserSurfaceCache.shared.teardown(key: id)
+        BrowserSurfaceCache.shared.teardown(key: Self.browserCacheKey)
     }
 
     // MARK: - makeView
@@ -350,11 +371,11 @@ final class GitHubPRsWidget: Work42Widget, Work42BrowserBacked {
             spec: BrowserSurfaceSpec(
                 url: repos[0].url,
                 selector: "",
-                dataStoreKey: "github",
+                dataStoreKey: Self.dataStoreKey,
                 title: "GitHub PRs",
                 icon: "arrow.triangle.pull"
             ),
-            cacheKey: id
+            cacheKey: Self.browserCacheKey
         )
     }
 
@@ -747,13 +768,6 @@ private struct GitHubBrandMark: View {
     }
 }
 
-// MARK: - Widget ABI entry points
-//
-// The two @_cdecl symbols the app's dlopen/dlsym loader expects.
-// `nonisolated(unsafe)` local is required because MainActor.assumeIsolated
-// cannot return an UnsafeMutableRawPointer directly (not Sendable — see
-// reference_cdecl_mainactor_assumeisolated_pointer_sendable in MEMORY.md).
-
 // MARK: - Review-queue header label (feat/home-labels .9)
 
 /// PATH prefix so `gh` resolves under the widget's non-login shell (Homebrew /
@@ -803,13 +817,14 @@ final class GitHubPRsReviewAgent: WidgetBackgroundAgent {
         headerLabels = []
     }
 
-    private func poll(services: WidgetBackgroundServices) async {
+    func poll(services: WidgetBackgroundServices) async {
         // Enumerate THIS workspace's GitHub repos (same rule as the widget's
         // view). Both counts are scoped to these repos — never a global list —
         // so the chips reflect the workspace you're in.
         let repos = await workspaceRepoSlugs(services: services)
         guard !repos.isEmpty else { headerLabels = []; return }
-        let repoArgs = repos.map { "--repo \($0)" }.joined(separator: " ")
+        // Each slug passed `isSafeGitHubName` (parseGitHubOwnerRepo); quoted all the same.
+        let repoArgs = repos.sorted().map { "--repo '\($0)'" }.joined(separator: " ")
 
         // Two independent, workspace-scoped counts:
         //  • "to review" — open, NON-DRAFT PRs that explicitly request my review.
@@ -899,16 +914,4 @@ extension GitHubPRsWidget: Work42WidgetBackground {
     func makeBackgroundAgent() -> any WidgetBackgroundAgent {
         GitHubPRsReviewAgent()
     }
-}
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(GitHubPRsWidget())
-    }
-    return result
 }

@@ -8,13 +8,15 @@ tab per attached PR, background watch loop) and the `github-prs` open-PRs list
 
 ```
 github/
-  plugin.yaml                   plugin metadata (name, version, sdk_version)
+  plugin.yaml                   runtime: extension, SDK 3.8.0, permissions (run-commands)
+  extension/Sources/            the extension, compiled at install time (WOR-924)
+    Extension.swift             @main: the two widget factories
+    GitHubPRWidget.swift        widget:github + its background agent (PR watch, events, PR pills)
+    GitHubPRsWidget.swift       widget:github-prs + its background agent ("N to review" / "N in review")
+    GitHubLinkSupport.swift     the github.com Open Link pattern and same-PR helpers
   widgets/
-    github/                     the github PR browser widget
-      Sources/Widget.swift      Work42Widget implementation + @_cdecl entry points
-      SKILL.md                  agent-facing skill: storage convention + CLI usage
-    github-prs/                 the Home GitHub PR browser widget
-      README.md                 usage and launch-contract reference
+    github/                     widget.yaml (id, title, skills) + SKILL.md
+    github-prs/                 widget.yaml + SKILL.md + README.md
   skills/
     using-github/
       SKILL.md                  plugin-level skill: how both widgets work together
@@ -22,8 +24,33 @@ github/
     github-review.json          UserTabTemplate: "GitHub Review" (UUID 1a2b3c4d-…)
 ```
 
-`widget.yaml` and built `.dylib` files are generated at install time — never
-hand-edit or commit them.
+## Runtime
+
+github runs in its own extension process (`runtime: extension`, SDK 3.8.0).
+Both widgets are browser-based (`Work42HostBrowserWidget`): each
+`BrowserSurface` is a spot (`"main"`) that Work42 fills with that widget
+instance's own browser, visible to agents, the iPad mirror and snapshots.
+`github` uses the Browser widget's login (`"browser"` data store); `github-prs`
+keeps its own `"github"` login store, as before (Work42 honours the store a
+widget declares). Nothing is drawn over a surface: empty, loading and error
+states replace the browser, and the attach and add-repository forms are sheets.
+
+The PR-watch interval (Settings → Plugins) reaches the sandboxed extension as
+`github/poll_interval_seconds`, which Work42 writes into each session's storage.
+
+**Shell access (deliberate exception).** There is no typed GitHub service, and
+GitHub's API needs credentials only the signed-in `gh` CLI has. So the widgets
+run `gh` (and `git` to list the workspace's repositories) through
+`services.shell`, which needs the `run-commands` permission. Every owner,
+repository and PR number put on a command line is validated first (stored PR
+URLs are agent-writable), and every call is fail-soft: without `gh`, or with
+the permission refused, the pills and chips just don't appear. PR activity
+events go through Work42's `event_post` tool, not the shell.
+
+**Behaviour differences until bridged** (parity follow-up under WOR-853): the
+precise highlight-to-comment label ("PR #N · path:L12–L18", via `gh pr diff`)
+falls back to the generic page label, and a link inside the PR being viewed
+opens a new tab instead of navigating in place. The code for both is kept.
 
 ## What the widgets do
 
@@ -36,10 +63,11 @@ hand-edit or commit them.
   repositories and pull requests. A clicked link opens as a transient browser
   tab without attaching a PR or changing `github/prs`; URL routes, queries,
   and fragments are preserved.
-- Background poll loop (60 s) delivers PR activity as fingerprinted
-  `[system event]`s via `task42 event`.
+- Background poll loop (the PR-watch interval, 60 s by default) delivers PR
+  activity as fingerprinted `[system event]`s via Work42's `event_post` tool.
 - Text-selection bubble for attaching quoted PR content to the chat composer,
-  with diff-anchor resolution via `gh pr diff`.
+  with diff-anchor resolution via `gh pr diff` (see "Behaviour differences
+  until bridged" above).
 
 ### widget:github-prs
 

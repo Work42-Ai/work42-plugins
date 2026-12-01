@@ -1,12 +1,18 @@
 manifest_version: 2
 name: github
-version: 1.0.3
+version: 1.1.0
 description: >
   GitHub integration for Work42. Provides the GitHub PR browser widget
   (one tab per attached PR, background watch loop, PR activity events) and the
   github-prs list widget (all your open PRs with one-click code-review session
   launch). Includes a GitHub Review tab template and a plugin skill that
-  explains how the two widgets work together.
+  explains how the two widgets work together. Runs in its own extension
+  process; Work42 draws both widgets' browsers.
 author: work42
-sdk_version: 3.0.0
+sdk_version: 3.8.0
+runtime: extension
+extension_bundle_id: com.work42.github.extension
+permissions:
+  - name: run-commands
+    reason: Runs the GitHub CLI (gh), signed in, to watch attached pull requests (CI, reviews, comments), count the PRs waiting for your review, and find a PR's branch when you start a review; and git, to list the workspace's GitHub repositories.
 requires: []

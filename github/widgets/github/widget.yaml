@@ -1,0 +1,5 @@
+id: github
+title: GitHub PR
+description: The pull requests attached to the session, one browser tab per PR, with a background watch that posts PR activity to the session.
+mcps: []
+skills: [using-github]

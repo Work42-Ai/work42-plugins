@@ -1,0 +1,21 @@
+// github's extension (`runtime: extension`): the GitHub PR widget and the GitHub PRs widget run in their own process. Both are
+// browser-based (`Work42HostBrowserWidget`, SDK 3.8.0): each `BrowserSurface` is a spot Work42 fills with the widget instance's
+// own browser. Only the Work42 extension build compiles this file; the SwiftPM `GitHub` target (tests, SDK compat build)
+// excludes it.
+import ExtensionKit
+import SwiftUI
+import Work42Extension
+import Work42PluginKit
+
+/// `nonisolated` is required: ExtensionKit makes this class off the main actor (the widgets stay on it).
+@main
+nonisolated final class GitHubExtension: Work42PluginExtension {
+    required init() {}
+
+    @MainActor var widgets: [ExtensionWidgetFactory] {
+        [
+            ExtensionWidgetFactory("github") { GitHubPRWidget() },
+            ExtensionWidgetFactory("github-prs") { GitHubPRsWidget() },
+        ]
+    }
+}
