@@ -1,0 +1,5 @@
+id: firebase-crashlytics
+title: Firebase Crashlytics
+description: The Firebase Console's Crashlytics pages, one browser tab per project in the shared Firebase project list, signed in with the Browser widget's login.
+mcps: []
+skills: [firebase-crashlytics, firebase-setup]

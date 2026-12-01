@@ -18,7 +18,7 @@ Setup, installing the CLI and signing in: `firebase-setup`.
 
 ## The project list
 
-Every widget has a small floating **Projects** button at the bottom right (also the `+` in its tab bar). It runs `firebase projects:list --json --non-interactive`, lets the user check the projects to keep, and saves them to `~/.work42/firebase/config.json` (`{"version":2,"projects":[{"projectId":"…","displayName":"…"}]}`; a version 1 file is read as one project). All open Firebase widgets, in every window, show a tab per listed project, each on its own product page. `×` on a tab only hides it in that widget. There is no per-widget or per-session list. Clicking a Firebase Console link for a product opens that product's widget on the project's tab; a link to an unlisted project opens a temporary tab that is not saved.
+Every widget has a small **Projects** button at the bottom right, in a bar under the browser (also the `+` in its tab bar). It runs `firebase projects:list --json --non-interactive`, lets the user check the projects to keep, and saves them to `~/.work42/firebase/config.json` (`{"version":2,"projects":[{"projectId":"…","displayName":"…"}]}`; a version 1 file is read as one project). All open Firebase widgets, in every window, show a tab per listed project, each on its own product page. `×` on a tab only hides it in that widget. There is no per-widget or per-session list. Clicking a Firebase Console link for a product opens that product's widget on the project's tab; a link to an unlisted project opens a temporary tab that is not saved.
 
 Before any Firebase operation, read the list fresh (it can change between two of your commands); it prints one `projectId - name` per line:
 
