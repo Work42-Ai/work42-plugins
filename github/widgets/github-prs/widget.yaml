@@ -1,0 +1,5 @@
+id: github-prs
+title: GitHub PRs
+description: One browser tab per workspace repository at its pull requests page, with Review GitHub PR for the PR you have open.
+mcps: []
+skills: [using-github]

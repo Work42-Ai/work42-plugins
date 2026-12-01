@@ -13,6 +13,7 @@ available).
 
 ## Status
 
-Source (`Sources/Widget.swift`) is implemented in subtask
-`feat/plugings-implementation.10`. The bundle scaffold (this directory) is
-established by subtask `feat/plugings-implementation.8`.
+Source: `../../extension/Sources/GitHubPRsWidget.swift` (on the extension
+runtime since WOR-924; first implemented in subtask
+`feat/plugings-implementation.10`). This directory holds the widget's
+`widget.yaml`, `SKILL.md` and this README.

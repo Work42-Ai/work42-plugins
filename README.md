@@ -116,9 +116,10 @@ strings used in session tab state.
 ```
 work42-plugins/
   github/              GitHub plugin bundle
-    plugin.yaml
+    plugin.yaml            runtime: extension, SDK 3.8.0 (needs run-commands for gh and git)
+    extension/Sources/     the two widgets (Work42HostBrowserWidget), the link support and the extension's @main
     widgets/
-      github/          GitHub PR browser widget
+      github/          GitHub PR browser widget (widget.yaml + SKILL.md)
       github-prs/      Home-surface browser widget: one tab per workspace repo's /pulls page
     skills/
       using-github/    Plugin-level skill: using both GitHub widgets together
@@ -172,6 +173,13 @@ jira's widgets are built and tested the same way (`JiraWidgets`, `JiraWidgetsTes
 
 ```bash
 WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter JiraWidgetsTests
+```
+
+So are github's (`GitHub`, `GitHubTests`). Its link support (`GitHubLinkSupport.swift`) is compiled once, in
+`PluginLinkSupport`, so `PluginLinkSupportTests` also run without an SDK checkout:
+
+```bash
+WORK42_SDK_PATH=/path/to/work42-sdk swift test --filter GitHubTests
 ```
 
 ## Installing a plugin

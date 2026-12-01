@@ -54,8 +54,8 @@ struct PluginLinkSupportTests {
 
     @Test("Every shipped widget explicitly declares link intents")
     func explicitDeclarations() throws {
-        let github = try source("github/widgets/github/Sources/Widget.swift")
-        let githubHome = try source("github/widgets/github-prs/Sources/Widget.swift")
+        let github = try source("github/extension/Sources/GitHubPRWidget.swift")
+        let githubHome = try source("github/extension/Sources/GitHubPRsWidget.swift")
         let jira = try source("jira/extension/Sources/JiraWidget.swift")
         let jiraHome = try source("jira/extension/Sources/JiraBoardWidget.swift")
 
@@ -69,7 +69,7 @@ struct PluginLinkSupportTests {
 
     @Test("Domain Open Link handlers use navigation-only paths")
     func navigationOnlyHandlers() throws {
-        let github = try source("github/widgets/github/Sources/Widget.swift")
+        let github = try source("github/extension/Sources/GitHubPRWidget.swift")
         let jira = try source("jira/extension/Sources/JiraWidget.swift")
 
         #expect(github.contains("self?.openLink(url)"))

@@ -3,6 +3,7 @@ widget.yaml
 # Extension plugins author their widget.yaml (it is not generated at install).
 !figma/widgets/*/widget.yaml
 !jira/widgets/*/widget.yaml
+!github/widgets/*/widget.yaml
 .DS_Store
 .build/
 *.profraw

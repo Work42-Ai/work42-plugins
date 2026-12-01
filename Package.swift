@@ -18,13 +18,16 @@ let package = Package(
                 "README.md",
                 "Tests",
                 "default.profraw",
+                // github's extension compiles at install time; its widgets are built below as `GitHub` when the SDK is
+                // present. Only its Foundation-only link support is compiled here, so PluginLinkSupportTests run without an SDK.
                 "github/README.md",
                 "github/plugin.yaml",
                 "github/skills",
                 "github/tab-templates",
-                "github/widgets/github/SKILL.md",
-                "github/widgets/github/Sources/Widget.swift",
-                "github/widgets/github-prs",
+                "github/widgets",
+                "github/extension/Sources/Extension.swift",
+                "github/extension/Sources/GitHubPRWidget.swift",
+                "github/extension/Sources/GitHubPRsWidget.swift",
                 // jira ships no compiled LinkSupport any more: its extension compiles at install time, and its widgets
                 // (link pattern included) are built below as `JiraWidgets` when the SDK is present.
                 "jira",
@@ -54,7 +57,7 @@ let package = Package(
                 "figma",
             ],
             sources: [
-                "github/widgets/github/Sources/GitHubLinkSupport.swift",
+                "github/extension/Sources/GitHubLinkSupport.swift",
             ]
         ),
         .testTarget(
@@ -65,7 +68,7 @@ let package = Package(
     ]
 )
 
-// patrol42's onCreate hook, figma's widget and jira's two widgets (`<plugin>/extension/Sources`, minus `Extension.swift`, the extension's
+// patrol42's onCreate hook, figma's widget, jira's two widgets and github's two widgets (`<plugin>/extension/Sources`, minus `Extension.swift`, the extension's
 // `@main`, which needs ExtensionKit) built against the public SDK's Work42PluginKit: their tests, and the compat check that
 // they compile against the SDK checkout. `WORK42_SDK_PATH` selects the checkout; otherwise the sibling `work42-sdk` next to this repository is
 // used. Without one these targets do not exist and nothing new is resolved.
@@ -135,6 +138,31 @@ if hasSDK {
             name: "JiraWidgetsTests",
             dependencies: ["JiraWidgets", .product(name: "Work42PluginKit", package: "Work42PluginKit")],
             path: "Tests/JiraWidgetsTests",
+            swiftSettings: pluginSettings
+        ),
+        .target(
+            name: "GitHub",
+            // GitHubLinkSupport.swift is compiled once, by PluginLinkSupport (SwiftPM refuses one file in two targets), and
+            // imported from there (`#if canImport(PluginLinkSupport)` in GitHubPRWidget.swift). The install-time build
+            // compiles all of github/extension/Sources as one module, where no import is needed.
+            dependencies: [
+                "PluginLinkSupport",
+                .product(name: "Work42PluginKit", package: "Work42PluginKit"),
+                .product(name: "Work42UI", package: "Work42UI"),
+            ],
+            path: "github/extension/Sources",
+            exclude: ["Extension.swift", "GitHubLinkSupport.swift"],
+            swiftSettings: pluginSettings
+        ),
+        .testTarget(
+            name: "GitHubTests",
+            dependencies: [
+                "GitHub",
+                .product(name: "Work42PluginKit", package: "Work42PluginKit"),
+                // The handshake description Work42 reads from the extension (hostBrowser, link intents, intents).
+                .product(name: "Work42Extension", package: "Work42Extension"),
+            ],
+            path: "Tests/GitHubTests",
             swiftSettings: pluginSettings
         ),
     ]

@@ -1,16 +1,26 @@
-// Widget.swift — github pre-built widget (feat/generalizations-of-features.8).
+// GitHubPRWidget.swift — github pre-built widget (feat/generalizations-of-features.8), on the extension runtime (WOR-924).
 //
 // Renders one browser tab per entry in storage key `github/prs` (JSON array of
-// {url, status, merged_at}), runs a background PR-watch loop entirely through
-// `services.shell` (no direct Process calls), and delivers fingerprinted
-// `[system event]`s via `task42 event` using the SAME fingerprint scheme as the
-// deleted `PRWatchService` so existing `pending_updates` dedup entries carry over.
+// {url, status, merged_at}), runs a background PR-watch loop that reads PRs with
+// `gh` through `services.shell` (no direct Process calls), and delivers fingerprinted
+// `[system event]`s through Work42's `work42-session` `event_post` tool using the
+// SAME fingerprint scheme as the deleted `PRWatchService` (and the task42 CLI's
+// event verb it replaces) so existing dedup entries carry over.
 //
 // RENDERING:
 //   Empty state  → paste-URL form that writes to `github/prs` via storage.set.
-//   One PR       → BrowserSurface (single tab, chrome-as-header via widget id key).
+//   One PR       → BrowserSurface (single tab).
 //   Two+ PRs     → BrowserSurface with replaceTabs for each entry; + wires to
 //                  attach form; × calls detach (removes from storage).
+//   The surface's cache key is "main": the spot Work42 fills with this widget
+//   instance's own browser (Work42HostBrowserWidget, SDK 3.8.0), signed in with
+//   the Browser widget's login and cached by Work42 under the widget id. Nothing
+//   is drawn over the surface (Work42's browser is stacked above it and would
+//   hide it): the empty state replaces it, and the attach form is a sheet.
+//
+// SHELL (deliberate exception, `run-commands`): every `gh` argument is rebuilt
+// from a validated owner/repo/number (`parseGitHubPRRef`), never copied from
+// `github/prs`, which agents also write.
 //
 // WATCHER (bug/widgets-in-background-are-not-working):
 //   The watch loop has moved OFF the view path into GitHubBackgroundAgent, which
@@ -34,6 +44,11 @@ import AppKit
 import Observation
 import SwiftUI
 import Work42PluginKit
+// The SwiftPM build (tests, SDK compat check) compiles GitHubLinkSupport.swift in its own module; the install-time build
+// compiles it with this file, where there is nothing to import.
+#if canImport(PluginLinkSupport)
+import PluginLinkSupport
+#endif
 
 // MARK: - PR data model (storage schema)
 
@@ -80,8 +95,13 @@ struct PRRef: Sendable {
     /// What the header chip and the browser tab show: "#299 · work42". Agent-facing messages keep `displayName`.
     var shortName: String { "#\(number) \u{00B7} \(repo)" }
     var inlineCommentsEndpoint: String { "repos/\(owner)/\(repo)/pulls/\(number)/comments" }
+    /// The PR's canonical URL, rebuilt from the validated parts: what `gh` is given, never the stored string.
+    var canonicalURL: String { "https://github.com/\(owner)/\(repo)/pull/\(number)" }
 }
 
+/// Parse a github.com PR URL. Owner and repository must be GitHub-shaped names
+/// (`isSafeGitHubName`) and the number positive, so every part is safe on a
+/// command line: the URL may come from `github/prs`, which agents also write.
 func parseGitHubPRRef(_ urlString: String) -> PRRef? {
     guard let u = URL(string: urlString),
           let host = u.host, host.lowercased() == "github.com" else { return nil }
@@ -89,8 +109,19 @@ func parseGitHubPRRef(_ urlString: String) -> PRRef? {
     // /owner/repo/pull/N
     guard parts.count >= 4,
           parts[2].lowercased() == "pull",
-          let n = Int(parts[3]) else { return nil }
+          let n = Int(parts[3]), n > 0,
+          isSafeGitHubName(parts[0]), isSafeGitHubName(parts[1]) else { return nil }
     return PRRef(owner: parts[0], repo: parts[1], number: n)
+}
+
+/// A GitHub owner or repository name: ASCII letters, digits, `-`, `_` and `.`, at most 100 characters, and not only dots.
+/// Nothing a shell or a `gh api` path could read as anything else.
+func isSafeGitHubName(_ name: String) -> Bool {
+    guard !name.isEmpty, name.count <= 100, name.contains(where: { $0 != "." }) else { return false }
+    return name.unicodeScalars.allSatisfy { scalar in
+        ("a"..."z").contains(scalar) || ("A"..."Z").contains(scalar) || ("0"..."9").contains(scalar)
+            || scalar == "-" || scalar == "_" || scalar == "."
+    }
 }
 
 // MARK: - Lightweight PR snapshot for the watch-loop diff
@@ -383,7 +414,7 @@ func newEvents(from old: PRSnapshot?, to new: PRSnapshot, ref: PRRef) -> [(Strin
 }
 
 /// The terminal-state event (merged/closed) — runs every poll so a missed delivery
-/// self-heals. Returns nil for OPEN. `task42 event` deduplicates via `pending_updates`.
+/// self-heals. Returns nil for OPEN. `event_post` deduplicates by fingerprint.
 func terminalStateEvent(for snap: PRSnapshot, ref: PRRef) -> (String, String)? {
     let tag = "PR \(ref.displayName)"
     let pr = snap.number
@@ -418,7 +449,7 @@ private func bodySnippet(_ body: String, limit: Int = 140) -> String {
 
 // MARK: - Shell PATH enrichment
 
-/// Prepend common Homebrew / local dirs to PATH for the gh + task42 shell invocations.
+/// Prepend common Homebrew / local dirs to PATH for the gh shell invocations.
 /// The app may be launched via Finder with a minimal PATH that omits these.
 private let enrichedPathPrefix = "export PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin\""
 
@@ -435,7 +466,7 @@ private let enrichedPathPrefix = "export PATH=\"$PATH:/opt/homebrew/bin:/usr/loc
 /// - The 60-second poll loop (`startWatcher` / `poll`)
 /// - `lastSeen` / `seededFingerprints` per-session state
 /// - `github/prs` status/merged_at writes via `services.storage`
-/// - `[system event]` delivery via `task42 event`
+/// - `[system event]` delivery via the `work42-session` `event_post` tool
 /// - Header label computation and storage (`headerLabels` — @Observable-backed
 ///   so the host's header-strip render pass registers a dependency)
 ///
@@ -502,21 +533,23 @@ final class GitHubBackgroundAgent: WidgetBackgroundAgent {
                 // Cadence is the app-level PR-watch interval preference, read
                 // live each cycle so a change in Settings → Plugins applies on
                 // the next poll (defaults to 60s when unset).
-                let seconds = Self.pollIntervalSeconds()
+                let stored = try? await services.storage.get(namespace: "github", key: Self.pollIntervalKey)
+                let seconds = Self.pollIntervalSeconds(stored)
                 try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
             }
         }
     }
 
-    /// Poll cadence in seconds. Reads the app-wide PR-watch interval preference
-    /// (`prWatch.pollIntervalSeconds`, the same `@AppStorage` key the
-    /// Settings → Plugins "PR-watch interval" row writes), clamped to a sane
-    /// range. Falls back to 60s when unset or out of range. The widget runs
-    /// in-process, so `UserDefaults.standard` is the app's own defaults domain.
-    private static func pollIntervalSeconds() -> Int {
-        let stored = UserDefaults.standard.integer(forKey: "prWatch.pollIntervalSeconds")
-        guard stored > 0 else { return 60 }
-        return min(3600, max(15, stored))
+    /// The session's `github` storage key holding the app-wide PR-watch interval. The extension runs in its own sandbox and
+    /// cannot read the app's `prWatch.pollIntervalSeconds` default (the Settings → Plugins "PR-watch interval" row), so Work42
+    /// writes it here when it starts this agent and whenever the preference changes (app `GitHubPollInterval`, WOR-887).
+    static let pollIntervalKey = "poll_interval_seconds"
+
+    /// Poll cadence in seconds from the stored preference, clamped to a sane range. Falls back to 60s when unset or not a
+    /// positive number.
+    static func pollIntervalSeconds(_ stored: WidgetJSONValue?) -> Int {
+        guard case .number(let value)? = stored, value.isFinite, value >= 1 else { return 60 }
+        return min(3600, max(15, Int(value)))
     }
 
     func stop() {
@@ -531,7 +564,7 @@ final class GitHubBackgroundAgent: WidgetBackgroundAgent {
 
     // MARK: - Poll loop
 
-    private func poll(services: WidgetBackgroundServices) async {
+    func poll(services: WidgetBackgroundServices) async {
         // Load current PRs from task storage.
         let currentPRs: [PREntry]
         do {
@@ -555,8 +588,9 @@ final class GitHubBackgroundAgent: WidgetBackgroundAgent {
             guard let ref = parseGitHubPRRef(entry.url) else { continue }
             let key = entry.url
 
-            // Fetch snapshot via gh
-            let ghJSON = "\(enrichedPathPrefix) && gh pr view \"\(entry.url)\" --json number,state,headRefOid,mergedAt,author,reviews,comments,statusCheckRollup"
+            // Fetch snapshot via gh. The URL is the canonical one rebuilt from the
+            // validated ref, never the stored string (agents write github/prs).
+            let ghJSON = "\(enrichedPathPrefix) && gh pr view '\(ref.canonicalURL)' --json number,state,headRefOid,mergedAt,author,reviews,comments,statusCheckRollup"
             let prResult: WidgetShellResult
             do {
                 prResult = try await services.shell.run(command: ghJSON)
@@ -572,7 +606,7 @@ final class GitHubBackgroundAgent: WidgetBackgroundAgent {
             guard var snap = parsePRSnapshot(from: prResult.stdout, prURL: entry.url) else { continue }
 
             // Fetch inline review comments (secondary call, degrades gracefully)
-            let inlineCmd = "\(enrichedPathPrefix) && gh api \"\(ref.inlineCommentsEndpoint)\" --paginate 2>/dev/null"
+            let inlineCmd = "\(enrichedPathPrefix) && gh api '\(ref.inlineCommentsEndpoint)' --paginate 2>/dev/null"
             if let inlineResult = try? await services.shell.run(command: inlineCmd),
                inlineResult.exitCode == 0 {
                 let inline = parseInlineComments(from: inlineResult.stdout)
@@ -605,7 +639,7 @@ final class GitHubBackgroundAgent: WidgetBackgroundAgent {
                 }
             }
 
-            // Terminal-state block runs every poll (self-healing, deduped by task42 event).
+            // Terminal-state block runs every poll (self-healing, deduped by the event_post fingerprint).
             if let (fp, msg) = terminalStateEvent(for: snap, ref: ref) {
                 await deliverEvent(services: services, message: msg, fingerprint: fp)
                 // Update status / merged_at in storage when state changes.
@@ -707,25 +741,20 @@ final class GitHubBackgroundAgent: WidgetBackgroundAgent {
 
     // MARK: - Event delivery
 
-    /// Deliver one event via the session's event command.
+    /// Deliver one `[system event]` into the widget's own session through Work42's
+    /// `work42-session` `event_post` tool (no shell, no permission). It replaces
+    /// the task42 CLI's event verb (run over the shell with `--fingerprint`), which
+    /// only posted a session event: same message, same fingerprint (the dedup key).
     ///
-    /// - Task / code-review sessions: `task42 event "$WORK42_TASK_ID" '<msg>' --fingerprint '<fp>'`
-    ///   (WORK42_TASK_ID is set by the shell context).
-    ///
-    /// When the env var is unset (Home surface or plain session), the command is
-    /// skipped. Non-zero exit is logged but never crashes the watcher.
+    /// As before, only task / code-review sessions get events: Home and plain
+    /// surfaces have no task id (the old `WORK42_TASK_ID` guard). A failure is
+    /// ignored and never stops the watcher.
     private func deliverEvent(services: WidgetBackgroundServices, message: String, fingerprint: String) async {
-        // Escape the message for sh single-quote embedding.
-        let safeMsgParts = message.components(separatedBy: "'").joined(separator: "'\"'\"'")
-        let safeFP = fingerprint.replacingOccurrences(of: "'", with: "'\"'\"'")
-        // The `if [ -n ... ]` guard skips silently on Home/plain surfaces.
-        let cmd = """
-            \(enrichedPathPrefix)
-            if [ -n "$WORK42_TASK_ID" ]; then
-              task42 event "$WORK42_TASK_ID" '\(safeMsgParts)' --fingerprint '\(safeFP)'
-            fi
-            """
-        _ = try? await services.shell.run(command: cmd)
+        guard let taskId = services.taskId, !taskId.isEmpty else { return }
+        _ = try? await services.tools.call(
+            server: "work42-session", tool: "event_post",
+            arguments: ["message": .string(message), "fingerprint": .string(fingerprint)],
+            session: nil)
     }
 }
 
@@ -744,7 +773,13 @@ final class GitHubBackgroundAgent: WidgetBackgroundAgent {
 /// handle VIEW concerns only (AC10).
 @Observable
 @MainActor
-final class GitHubPRWidget: Work42Widget, Work42BrowserBacked {
+final class GitHubPRWidget: Work42Widget, Work42HostBrowserWidget {
+
+    /// Work42 draws this widget's browser: one spot ("main"), the Browser widget's login ("browser").
+    static var hostBrowser: HostBrowserDeclaration { HostBrowserDeclaration() }
+
+    /// The `BrowserSurface` cache key, and the spot id Work42 fills (`hostBrowser.spotIDs`).
+    static let browserCacheKey = "main"
 
     // MARK: - Work42Widget conformance
 
@@ -777,6 +812,8 @@ final class GitHubPRWidget: Work42Widget, Work42BrowserBacked {
     /// A link inside the pull request being viewed (its files, commits, checks, an anchor, or back to the PR
     /// itself) navigates in the current tab. Another PR, a repository or an issue still opens a tab of its own,
     /// and "Open in New Tab in GitHub" in the right-click menu splits any link off.
+    /// On the extension runtime Work42 does not ask this yet (only link intents cross the process boundary), so
+    /// such links open a new tab until it is bridged (parity follow-up under WOR-853).
     func isSamePage(_ url: URL, as pageURL: URL) -> Bool {
         GitHubWidgetLinkSupport.isSamePullRequest(url, as: pageURL)
     }
@@ -841,7 +878,7 @@ final class GitHubPRWidget: Work42Widget, Work42BrowserBacked {
         pendingTabsCall?.cancel()
         pendingTabsCall = nil
         openedLinkURL = nil
-        BrowserSurfaceCache.shared.teardown(key: id)
+        BrowserSurfaceCache.shared.teardown(key: Self.browserCacheKey)
     }
 
     /// Answers the tab bar through services.browser: "+" opens the attach form, "×" detaches the PR.
@@ -884,7 +921,7 @@ final class GitHubPRWidget: Work42Widget, Work42BrowserBacked {
                 title: "GitHub PR",
                 icon: "arrow.triangle.pull"
             ),
-            cacheKey: id
+            cacheKey: Self.browserCacheKey
         )
     }
 
@@ -1156,6 +1193,12 @@ private struct PRBrowserView: View {
 /// against the unified diff with `PRDiffLocator` (a verbatim port of
 /// the diff-location primitive). Degrades
 /// in order: resolved anchor → DOM file hint (domContext.path) → PR number.
+/// The owner, repository and number come from `parseGitHubPRRef`, so they are
+/// validated before they reach the command line.
+///
+/// On the extension runtime the surface is a spot and Work42 draws the browser,
+/// which does not call this resolver yet: highlight-to-comment still works with
+/// the generic page-title label until it is bridged (parity follow-up under WOR-853).
 @MainActor
 func makeGitHubSelectionResolver(services: SessionServices) -> WebSelectionResolver {
     { selection in
@@ -1173,7 +1216,7 @@ func makeGitHubSelectionResolver(services: SessionServices) -> WebSelectionResol
         // (not a git repo), so gh cannot infer the repo from the working
         // directory; a bare `gh pr diff <n>` fails there.
         if let result = try? await services.shell.run(
-               command: "\(enrichedPathPrefix) && gh pr diff \(ref.number) --repo \(ref.owner)/\(ref.repo)"
+               command: "\(enrichedPathPrefix) && gh pr diff \(ref.number) --repo '\(ref.owner)/\(ref.repo)'"
            ),
            result.exitCode == 0,
            let anchor = PRDiffLocator.locate(
@@ -1347,29 +1390,9 @@ private struct GitHubBrandMark: View {
     }
 }
 
-// MARK: - Widget entry-point ABI
-
-// The two @_cdecl symbols the app's dlopen/dlsym loader expects.
-// `nonisolated(unsafe)` local is required because MainActor.assumeIsolated
-// cannot return an UnsafeMutableRawPointer directly (not Sendable — see
-// reference_cdecl_mainactor_assumeisolated_pointer_sendable in MEMORY.md).
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(GitHubPRWidget())
-    }
-    return result
-}
-
-
 // MARK: - PRDiffLocator
 //
-// Self-contained diff-location primitive — widget dylibs link only
+// Self-contained diff-location primitive — the extension links only
 // Work42UI + Work42PluginKit, so the pure locator algorithm is duplicated here.
 // A small, stable match/ambiguity contract; keep this
 // copy in sync. Contract summary: parse the unified diff file-by-file and
