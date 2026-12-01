@@ -1,4 +1,10 @@
-// Widget.swift — figma pre-built widget (figma-plugin-mcp-registry-and-usage.10).
+// FigmaWidget.swift — figma pre-built widget (figma-plugin-mcp-registry-and-usage.10).
+//
+// Runs in the plugin's extension process (`runtime: extension`, SDK 3.8.0, WOR-923). It is a
+// `Work42HostBrowserWidget`: its `BrowserSurface` is a spot in the widget's scene and Work42 draws
+// the widget instance's own browser over it (standalone tabs, login shared with the Browser widget).
+// SwiftUI drawn over the spot would be hidden, so the attach form is a sheet (its own window) and
+// the empty-state form and spinner only show when there is no surface.
 //
 // Renders the Figma file(s) attached to the current session through a
 // BrowserSurface with ONE TAB PER LINK — mirroring the Jira/GitHub widgets.
@@ -11,7 +17,7 @@
 //                                     blanks the whole page when the user isn't
 //                                     signed in yet, since nothing matches)
 //                      dataStoreKey: "browser" (cookies shared with the Browser widget)
-//                      cacheKey:     id ("figma")
+//                      cacheKey:     "main" (the spot; Work42 keys it by the widget id)
 //                    The chrome's `+` opens an attach sheet; a tab's `×` detaches.
 //
 // STORAGE (widget id "figma" == namespace "figma"):
@@ -92,7 +98,14 @@ struct FigmaLink: Codable, Sendable, Equatable {
 ///   figma/links — JSON array of { url, name } (multiple files, one tab each).
 @Observable
 @MainActor
-final class FigmaWidget: Work42Widget, Work42BrowserBacked {
+final class FigmaWidget: Work42Widget, Work42HostBrowserWidget {
+
+    /// One browser spot ("main"), on the shared "browser" login. Static, so Work42 knows the widget
+    /// is browser-backed before any session or file exists.
+    static var hostBrowser: HostBrowserDeclaration { HostBrowserDeclaration() }
+
+    /// The `cacheKey` of the widget's only `BrowserSurface`: the spot `hostBrowser` declares.
+    static let spotID = "main"
 
     // MARK: - Work42Widget conformance
 
@@ -157,7 +170,7 @@ final class FigmaWidget: Work42Widget, Work42BrowserBacked {
         pendingTabsCall = nil
         openedLinkURL = nil
         isLoading = false
-        BrowserSurfaceCache.shared.teardown(key: id)
+        // No BrowserSurfaceCache teardown: in an extension the browser is Work42's, released with the session.
     }
 
     /// Answers the tab bar through services.browser: "+" opens the attach form, "×" detaches the file.
@@ -192,7 +205,7 @@ final class FigmaWidget: Work42Widget, Work42BrowserBacked {
                 title: "Figma",
                 icon: "square.on.square.dashed"
             ),
-            cacheKey: id
+            cacheKey: Self.spotID
         )
     }
 
@@ -608,22 +621,4 @@ struct FigmaBrandMark: View {
         }
         .frame(width: size, height: size * 57 / 38)   // logo is taller than wide (2:3)
     }
-}
-
-// MARK: - Widget entry-point ABI
-
-// The two @_cdecl symbols the app's dlopen/dlsym loader expects.
-// `nonisolated(unsafe)` local is required because MainActor.assumeIsolated
-// cannot return an UnsafeMutableRawPointer directly (not Sendable).
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(FigmaWidget())
-    }
-    return result
 }

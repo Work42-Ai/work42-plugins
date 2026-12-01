@@ -6,7 +6,7 @@ MCP — design-data access is the host agent's own Figma connector.
 
 ## What's inside
 
-- **`widgets/figma`** — a session-scoped browser widget rendering one tab per
+- **`widgets/figma`** (code in `extension/Sources`) — a session-scoped browser widget rendering one tab per
   attached Figma file. Empty state is a paste-URL form; the tab bar's `+`
   attaches another file, a tab's `×` detaches. Shares the `"browser"` cookie jar,
   so one Figma sign-in persists across all browser-based widgets. Stores the
@@ -40,5 +40,14 @@ MCP — design-data access is the host agent's own Figma connector.
 work42 plugin install <path-to>/work42-plugins/figma
 ```
 
-`widget.yaml` and the widget `.dylib` are generated at install time — do not
-commit them.
+## Runtime
+
+The plugin runs as an extension (`runtime: extension`, SDK 3.8.0): `extension/Sources` is the extension
+(`Extension.swift` is its `@main`; `FigmaWidget.swift` is the widget), built by `work42 plugin build` /
+`work42 plugin install`. The widget is a `Work42HostBrowserWidget`: its `BrowserSurface` is a spot, and
+Work42 draws the widget's own browser over it (standalone tabs per session, the Browser widget's login).
+Nothing may be drawn over the browser, so the attach form is a sheet. It needs no permissions and no
+file access. `widgets/figma/widget.yaml` declares the widget for the extension.
+
+The widget's tests run from the repository root (`swift test`, with `WORK42_SDK_PATH` pointing at a
+work42-sdk checkout, or a sibling `work42-sdk`).
