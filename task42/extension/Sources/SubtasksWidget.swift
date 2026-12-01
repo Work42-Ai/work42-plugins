@@ -1,4 +1,4 @@
-// Widget.swift — task42's Subtasks widget (task42-plugin-conversion, c6).
+// SubtasksWidget.swift — task42's Subtasks widget (task42-plugin-conversion, c6).
 //
 // Renders `plan/subtasks` (the task's implementation breakdown) as
 // toggleable rows: check to flip `done`, tap a row to expand/collapse its
@@ -33,7 +33,7 @@ struct PluginSubtask: Identifiable, Codable, Equatable {
         self.id = id; self.title = title; self.description = description; self.done = done
     }
 
-    init(from decoder: Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         title = (try? c.decode(String.self, forKey: .title)) ?? ""
@@ -316,18 +316,4 @@ private struct SubtasksWidgetView: View {
             Divider().opacity(0.25)
         }
     }
-}
-
-// MARK: - Widget entry-point ABI
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(SubtasksWidget())
-    }
-    return result
 }

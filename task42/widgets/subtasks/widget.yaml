@@ -1,0 +1,5 @@
+id: subtasks
+title: Subtasks
+description: The task's subtasks (plan/subtasks) as rows to mark done, expand or delete, with a done/total chip in the session header.
+mcps: []
+skills: []

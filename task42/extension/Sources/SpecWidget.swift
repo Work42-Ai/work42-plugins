@@ -1,4 +1,4 @@
-// Widget.swift — task42's Spec widget (task42-plugin-conversion, c5).
+// SpecWidget.swift — task42's Spec widget (task42-plugin-conversion, c5).
 //
 // Renders `plan/spec` (this session's technical plan) as a themed,
 // comment- and artifact-integrated markdown document via Work42UI's
@@ -7,6 +7,14 @@
 // built-in spec widget's approvePlanIntentSpec used, but reading its OWN
 // cached storage state instead of the app-internal PaletteController
 // bridge (SessionCommandSink), which a plugin widget has no access to.
+//
+// EXTENSION (SDK 3.9.0, WOR-928/WOR-946): the same code runs in task42's
+// extension process. The SDK carries the document's comments, dictation and
+// shared highlights across the boundary (the scene's comment store mirrors
+// Work42's), and Approve Plan's audience, per-viewer state, confirmed tap and
+// `services.actor` (the person who pressed, stamped by Work42). The artifact
+// runtime reads `~/.work42/artifacts` from the real home, declared under
+// `file_access` in plugin.yaml.
 //
 // STORAGE (storageNamespace "plan" — shared with the subtasks/testing-plan
 // widgets and the workflow gates):
@@ -239,22 +247,4 @@ private struct SpecWidgetView: View {
             }
         }
     }
-}
-
-// MARK: - Widget entry-point ABI
-
-// The two @_cdecl symbols the app's dlopen/dlsym loader expects.
-// `nonisolated(unsafe)` local is required because MainActor.assumeIsolated
-// cannot return an UnsafeMutableRawPointer directly (not Sendable).
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(SpecWidget())
-    }
-    return result
 }
