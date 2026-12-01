@@ -8,7 +8,7 @@ tab per attached PR, background watch loop) and the `github-prs` open-PRs list
 
 ```
 github/
-  plugin.yaml                   runtime: extension, SDK 3.8.0, permissions (run-commands)
+  plugin.yaml                   runtime: extension, SDK 3.9.0, permissions (run-commands)
   extension/Sources/            the extension, compiled at install time (WOR-924)
     Extension.swift             @main: the two widget factories
     GitHubPRWidget.swift        widget:github + its background agent (PR watch, events, PR pills)
@@ -26,7 +26,7 @@ github/
 
 ## Runtime
 
-github runs in its own extension process (`runtime: extension`, SDK 3.8.0).
+github runs in its own extension process (`runtime: extension`, SDK 3.9.0).
 Both widgets are browser-based (`Work42HostBrowserWidget`): each
 `BrowserSurface` is a spot (`"main"`) that Work42 fills with that widget
 instance's own browser, visible to agents, the iPad mirror and snapshots.
@@ -47,10 +47,15 @@ URLs are agent-writable), and every call is fail-soft: without `gh`, or with
 the permission refused, the pills and chips just don't appear. PR activity
 events go through Work42's `event_post` tool, not the shell.
 
-**Behaviour differences until bridged** (parity follow-up under WOR-853): the
-precise highlight-to-comment label ("PR #N · path:L12–L18", via `gh pr diff`)
-falls back to the generic page label, and a link inside the PR being viewed
-opens a new tab instead of navigating in place. The code for both is kept.
+**Comment labels and same-PR links (SDK 3.9.0).** The PR browser's spot says
+it has a selection resolver, so Work42 asks the extension for a comment's
+label (`extension.resolveSelection`): "PR #N · path:L12–L18" via `gh pr diff`,
+or "PR #N · File.swift" / "PR #N" when the diff can't place the selection. With
+no answer within 10 s, `gh` signed out, or any failure, the comment keeps the
+page-title label. Open Link asks the widget's `isSamePage`
+(`extension.isSamePage`, 300 ms): a link inside the PR being viewed (files,
+commits, checks, an anchor) navigates in its tab; another PR, a repository or
+an issue opens a new tab. `github-prs` has no resolver: plain page-title labels.
 
 ## What the widgets do
 
@@ -66,8 +71,8 @@ opens a new tab instead of navigating in place. The code for both is kept.
 - Background poll loop (the PR-watch interval, 60 s by default) delivers PR
   activity as fingerprinted `[system event]`s via Work42's `event_post` tool.
 - Text-selection bubble for attaching quoted PR content to the chat composer,
-  with diff-anchor resolution via `gh pr diff` (see "Behaviour differences
-  until bridged" above).
+  with diff-anchor resolution via `gh pr diff` (see "Comment labels and
+  same-PR links" above).
 
 ### widget:github-prs
 

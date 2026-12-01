@@ -1,15 +1,17 @@
 manifest_version: 2
 name: github
-version: 1.1.0
+version: 1.2.0
 description: >
   GitHub integration for Work42. Provides the GitHub PR browser widget
   (one tab per attached PR, background watch loop, PR activity events) and the
   github-prs list widget (all your open PRs with one-click code-review session
   launch). Includes a GitHub Review tab template and a plugin skill that
   explains how the two widgets work together. Runs in its own extension
-  process; Work42 draws both widgets' browsers.
+  process; Work42 draws both widgets' browsers. A highlight in a PR diff gets
+  a "PR #N · path:L12–L18" comment label, and a link inside the PR being
+  viewed stays in its tab (SDK 3.9.0).
 author: work42
-sdk_version: 3.8.0
+sdk_version: 3.9.0
 runtime: extension
 extension_bundle_id: com.work42.github.extension
 permissions:

@@ -812,8 +812,8 @@ final class GitHubPRWidget: Work42Widget, Work42HostBrowserWidget {
     /// A link inside the pull request being viewed (its files, commits, checks, an anchor, or back to the PR
     /// itself) navigates in the current tab. Another PR, a repository or an issue still opens a tab of its own,
     /// and "Open in New Tab in GitHub" in the right-click menu splits any link off.
-    /// On the extension runtime Work42 does not ask this yet (only link intents cross the process boundary), so
-    /// such links open a new tab until it is bridged (parity follow-up under WOR-853).
+    /// On the extension runtime Work42 asks this through `extension.isSamePage` (SDK 3.9.0) and opens a new tab when
+    /// no answer comes within 300 ms.
     func isSamePage(_ url: URL, as pageURL: URL) -> Bool {
         GitHubWidgetLinkSupport.isSamePullRequest(url, as: pageURL)
     }
@@ -1196,9 +1196,10 @@ private struct PRBrowserView: View {
 /// The owner, repository and number come from `parseGitHubPRRef`, so they are
 /// validated before they reach the command line.
 ///
-/// On the extension runtime the surface is a spot and Work42 draws the browser,
-/// which does not call this resolver yet: highlight-to-comment still works with
-/// the generic page-title label until it is bridged (parity follow-up under WOR-853).
+/// On the extension runtime the surface is a spot and Work42 draws the browser:
+/// the spot says it has a resolver, and Work42 asks this one through
+/// `extension.resolveSelection` (SDK 3.9.0). No answer within 10 s, or any
+/// failure, gives the plain page-title label; the comment is never dropped.
 @MainActor
 func makeGitHubSelectionResolver(services: SessionServices) -> WebSelectionResolver {
     { selection in

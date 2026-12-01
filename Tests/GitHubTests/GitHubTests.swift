@@ -176,19 +176,19 @@ struct GitHubExtensionTests {
         #expect(github.urlForTabID(github.stableTabID(for: url.absoluteString)) == url.absoluteString)
     }
 
-    @Test("isSamePage still answers for the same pull request (kept for when Work42 bridges it)")
+    @Test("isSamePage still answers for the same pull request (Work42 asks it through extension.isSamePage, SDK 3.9.0)")
     func samePage() {
         let github = GitHubPRWidget()
         #expect(github.isSamePage(URL(string: prURL + "/files")!, as: URL(string: prURL)!))
         #expect(!github.isSamePage(URL(string: "https://github.com/work42-ai/work42/pull/8")!, as: URL(string: prURL)!))
     }
 
-    @Test("the manifest is an extension on SDK 3.8.0 with run-commands, the id is stable, and no dylib entry point is left")
+    @Test("the manifest is an extension on SDK 3.9.0 with run-commands, the id is stable, and no dylib entry point is left")
     func manifest() throws {
         let yaml = try file("github/plugin.yaml")
         #expect(yaml.contains("name: github\n"))
-        #expect(yaml.contains("version: 1.1.0"))
-        #expect(yaml.contains("sdk_version: 3.8.0"))
+        #expect(yaml.contains("version: 1.2.0"))
+        #expect(yaml.contains("sdk_version: 3.9.0"))
         #expect(yaml.contains("runtime: extension"))
         #expect(yaml.contains("extension_bundle_id: com.work42.github.extension"))
         #expect(yaml.contains("- name: run-commands"))
@@ -206,6 +206,7 @@ struct GitHubExtensionTests {
             #expect(!text.contains("UserDefaults"), "\(source): the app's defaults are out of reach in the sandbox")
             #expect(!text.contains("ZStack"), "\(source): nothing may be drawn over the browser")
             #expect(!text.contains(".overlay("), "\(source): nothing may be drawn over the browser")
+            #expect(!text.contains("until it is bridged"), "\(source): SDK 3.9.0 bridges the resolver and isSamePage")
         }
         let ext = try file("github/extension/Sources/Extension.swift")
         #expect(ext.contains(#"ExtensionWidgetFactory("github")"#))
