@@ -34,16 +34,8 @@ struct PluginLinkSupportTests {
         #expect("git@github.com:work42-ai/work42.git".wholeMatch(of: regex) == nil)
     }
 
-    @Test("Jira claims Atlassian Cloud URLs and preserves fragments")
-    func jiraMatcher() throws {
-        let regex = try Regex(JiraWidgetLinkSupport.cloudURLPattern)
-
-        #expect("https://work42.atlassian.net/browse/APP-42#activity".wholeMatch(of: regex) != nil)
-        #expect("https://work42.atlassian.net/jira/software/projects/APP/boards/1?selectedIssue=APP-42".wholeMatch(of: regex) != nil)
-        #expect("HTTPS://WORK42.ATLASSIAN.NET/BROWSE/APP-42".wholeMatch(of: regex) != nil)
-        #expect("https://jira.example.com/browse/APP-42".wholeMatch(of: regex) == nil)
-        #expect("https://example.com/".wholeMatch(of: regex) == nil)
-    }
+    // "Jira claims Atlassian Cloud URLs and preserves fragments" moved to JiraWidgetsTests (WOR-925): jira's link pattern
+    // now lives in its extension's sources, which the `JiraWidgets` target compiles.
 
     @Test("Transient GitHub navigation does not alter attached PRs")
     func transientGitHubURL() {
@@ -64,8 +56,8 @@ struct PluginLinkSupportTests {
     func explicitDeclarations() throws {
         let github = try source("github/widgets/github/Sources/Widget.swift")
         let githubHome = try source("github/widgets/github-prs/Sources/Widget.swift")
-        let jira = try source("jira/widgets/jira/Sources/Widget.swift")
-        let jiraHome = try source("jira/widgets/jira-my-issues/Sources/Widget.swift")
+        let jira = try source("jira/extension/Sources/JiraWidget.swift")
+        let jiraHome = try source("jira/extension/Sources/JiraBoardWidget.swift")
 
         #expect(github.contains("var linkIntents: [WidgetLinkIntentSpec]"))
         #expect(github.contains("GitHubWidgetLinkSupport.webURLPattern"))
@@ -78,7 +70,7 @@ struct PluginLinkSupportTests {
     @Test("Domain Open Link handlers use navigation-only paths")
     func navigationOnlyHandlers() throws {
         let github = try source("github/widgets/github/Sources/Widget.swift")
-        let jira = try source("jira/widgets/jira/Sources/Widget.swift")
+        let jira = try source("jira/extension/Sources/JiraWidget.swift")
 
         #expect(github.contains("self?.openLink(url)"))
         #expect(jira.contains("self?.openLink(url)"))
@@ -87,8 +79,12 @@ struct PluginLinkSupportTests {
 
         let githubHandler = github.components(separatedBy: "func openLink(_ url: URL)")[1]
             .components(separatedBy: "func stableTabID")[0]
+        // Each handler's body runs from `func openLink` to the next method, `func stableTabID`, in both widgets. (jira's
+        // slice used to end at "// MARK: - Load from storage", which WOR-860 moved above openLink, so it ran to the end
+        // of the file and caught writeIssues' storage write, not the handler's.)
         let jiraHandler = jira.components(separatedBy: "func openLink(_ url: URL)")[1]
-            .components(separatedBy: "// MARK: - Load from storage")[0]
+            .components(separatedBy: "func stableTabID")[0]
+        #expect(jiraHandler.contains("openedLinkURL = url"))
         #expect(!githubHandler.contains("storage."))
         #expect(!jiraHandler.contains("storage."))
     }

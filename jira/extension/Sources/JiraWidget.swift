@@ -1,4 +1,4 @@
-// Widget.swift — jira pre-built widget (feat/generalizations-of-features.6).
+// JiraWidget.swift — jira pre-built widget (feat/generalizations-of-features.6), on the extension runtime (WOR-925).
 //
 // Renders the Jira issue(s) linked to the current session through a
 // BrowserSurface with ONE TAB PER ISSUE — mirroring the GitHub PR widget's
@@ -11,8 +11,12 @@
 //                                     blanks the whole page when the user
 //                                     isn't signed in yet, since nothing matches)
 //                      dataStoreKey: "browser" (cookies shared with the Browser widget)
-//                      cacheKey:     id ("jira")
+//                      cacheKey:     "main" (the spot Work42 fills with this
+//                                     instance's browser; Work42 caches it under
+//                                     the widget id, "jira")
 //                    The chrome's `+` opens an attach sheet; a tab's `×` detaches.
+//                    Nothing is drawn over the surface: Work42's browser is
+//                    stacked above it and would hide it (SDK 3.8.0 "over" layout).
 //
 // STORAGE (widget id "jira" == namespace "jira"):
 //   jira/issues — JSON array of { url, key } (the source of truth).
@@ -54,7 +58,7 @@ func parseJiraKey(from urlString: String) -> String? {
 }
 
 /// Returns true when `s` matches the Jira key pattern `[A-Z][A-Z0-9]+-[0-9]+`.
-private func looksLikeJiraKey(_ s: String) -> Bool {
+func looksLikeJiraKey(_ s: String) -> Bool {
     guard !s.isEmpty else { return false }
     // Must contain exactly one hyphen separating prefix and suffix.
     guard let hyphen = s.firstIndex(of: "-") else { return false }
@@ -126,7 +130,13 @@ struct JiraEntry: Codable, Sendable, Equatable {
 ///   jira/issues — JSON array of { url, key } (multiple issues, one tab each).
 @Observable
 @MainActor
-final class JiraWidget: Work42Widget, Work42BrowserBacked {
+final class JiraWidget: Work42Widget, Work42HostBrowserWidget {
+
+    /// Work42 draws this widget's browser: one spot ("main"), the Browser widget's login ("browser").
+    static var hostBrowser: HostBrowserDeclaration { HostBrowserDeclaration() }
+
+    /// The `BrowserSurface` cache key, and the spot id Work42 fills (`hostBrowser.spotIDs`).
+    static let browserCacheKey = "main"
 
     // MARK: - Work42Widget conformance
 
@@ -198,7 +208,7 @@ final class JiraWidget: Work42Widget, Work42BrowserBacked {
         pendingTabsCall = nil
         openedLinkURL = nil
         isLoading = false
-        BrowserSurfaceCache.shared.teardown(key: id)
+        BrowserSurfaceCache.shared.teardown(key: Self.browserCacheKey)
     }
 
     /// Answers the tab bar through services.browser: "+" opens the attach form, "×" detaches the issue.
@@ -238,7 +248,7 @@ final class JiraWidget: Work42Widget, Work42BrowserBacked {
                 title: "Jira",
                 icon: "ticket"
             ),
-            cacheKey: id
+            cacheKey: Self.browserCacheKey
         )
     }
 
@@ -434,9 +444,9 @@ final class JiraBackgroundAgent: WidgetBackgroundAgent {
     /// The running refresh loop. nil when stopped.
     private var watchTask: Task<Void, Never>?
 
-    /// Guards the "acli isn't installed" system event so it's shelled at most
-    /// once per session (the `task42 event` fingerprint also dedups at the DB
-    /// level; this avoids re-shelling it every 60s poll).
+    /// Guards the "acli isn't installed" system event so it's posted at most
+    /// once per agent (the `event_post` fingerprint also dedups at the session
+    /// level; this avoids re-posting it every 60s poll).
     private var reportedMissingAcli = false
 
     func start(services: WidgetBackgroundServices) {
@@ -458,7 +468,7 @@ final class JiraBackgroundAgent: WidgetBackgroundAgent {
     /// Re-read linked issues and publish key • status • label segments. Storage
     /// failures retain the prior labels; every CLI failure falls back to the
     /// newly-built key-only group without surfacing an error.
-    private func refresh(services: WidgetBackgroundServices) async {
+    func refresh(services: WidgetBackgroundServices) async {
         let issuesVal: WidgetJSONValue?
         let legacyURL: WidgetJSONValue?
         let legacyKey: WidgetJSONValue?
@@ -516,6 +526,9 @@ final class JiraBackgroundAgent: WidgetBackgroundAgent {
         for key: String,
         services: WidgetBackgroundServices
     ) async -> JiraCLIState? {
+        // The key comes from session storage, which agents also write: only a real
+        // Jira key ([A-Z][A-Z0-9]+-[0-9]+) is ever put into the command.
+        guard looksLikeJiraKey(key) else { return nil }
         let command = "\(jiraCLIPathPrefix) && acli jira workitem view \(key) "
             + "--fields status,labels --json"
         guard let result = try? await services.shell.run(command: command) else { return nil }
@@ -533,38 +546,38 @@ final class JiraBackgroundAgent: WidgetBackgroundAgent {
         return JiraCLIState(json: object)
     }
 
+    static let acliMissingMessage =
+        "The Jira CLI (acli) isn't installed, so the Jira widget can't enrich "
+        + "issue chips with status/labels or auto-name sessions from the issue "
+        + "summary. Install it with: brew tap atlassian/homebrew-acli && brew "
+        + "install acli, then authenticate: acli jira auth login --web. See the "
+        + "using-jira-cli skill for details."
+    static let acliMissingFingerprint = "jira/acli-missing"
+
     /// Deliver a one-time `[system event]` telling the session `acli` is missing,
     /// with the install/auth steps. Guarded so it fires at most once per session.
     private func reportMissingAcliIfNeeded(services: WidgetBackgroundServices) async {
         guard !reportedMissingAcli else { return }
         reportedMissingAcli = true
-        let message =
-            "The Jira CLI (acli) isn't installed, so the Jira widget can't enrich "
-            + "issue chips with status/labels or auto-name sessions from the issue "
-            + "summary. Install it with: brew tap atlassian/homebrew-acli && brew "
-            + "install acli, then authenticate: acli jira auth login --web. See the "
-            + "using-jira-cli skill for details."
-        await deliverEvent(services: services, message: message, fingerprint: "jira/acli-missing")
+        await deliverEvent(services: services, message: Self.acliMissingMessage,
+                           fingerprint: Self.acliMissingFingerprint)
     }
 
-    /// Post a `[system event]` into the current session via the task42
-    /// CLI (mirrors the github widget's delivery). The `if [ -n … ]` guard skips
-    /// silently on Home/plain surfaces that have no task id.
+    /// Post a `[system event]` into the current session through Work42's
+    /// `work42-session` `event_post` tool (no shell, no permission; it replaces
+    /// the task42 CLI's event verb). As before, only task sessions get it: Home
+    /// and plain surfaces have no task id. The fingerprint dedups across polls
+    /// and restarts; a failure is ignored (fail-soft).
     private func deliverEvent(
         services: WidgetBackgroundServices,
         message: String,
         fingerprint: String
     ) async {
-        // Escape single quotes for safe sh single-quote embedding.
-        let safeMsg = message.components(separatedBy: "'").joined(separator: "'\"'\"'")
-        let safeFP = fingerprint.components(separatedBy: "'").joined(separator: "'\"'\"'")
-        let cmd = """
-            \(jiraCLIPathPrefix)
-            if [ -n "$WORK42_TASK_ID" ]; then
-              task42 event "$WORK42_TASK_ID" '\(safeMsg)' --fingerprint '\(safeFP)'
-            fi
-            """
-        _ = try? await services.shell.run(command: cmd)
+        guard let taskId = services.taskId, !taskId.isEmpty else { return }
+        _ = try? await services.tools.call(
+            server: "work42-session", tool: "event_post",
+            arguments: ["message": .string(message), "fingerprint": .string(fingerprint)],
+            session: nil)
     }
 
     private func statusTint(_ status: String) -> WidgetHeaderLabelTint {
@@ -585,7 +598,7 @@ final class JiraBackgroundAgent: WidgetBackgroundAgent {
 private let jiraCLIPathPrefix =
     "export PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin\""
 
-private struct JiraCLIState {
+struct JiraCLIState {
     let status: String
     let labels: [String]
 
@@ -837,23 +850,4 @@ private struct JiraBrandMark: View {
                 .foregroundStyle(DT.textTertiary)
         }
     }
-}
-
-// MARK: - Widget entry-point ABI
-
-// The two @_cdecl symbols the app's dlopen/dlsym loader expects.
-// `nonisolated(unsafe)` local is required because MainActor.assumeIsolated
-// cannot return an UnsafeMutableRawPointer directly (not Sendable — see
-// reference_cdecl_mainactor_assumeisolated_pointer_sendable in MEMORY.md).
-
-@_cdecl("work42_widget_sdk_version")
-public func work42_widget_sdk_version() -> Int32 { Work42SDKCompatibility.versionProbeValue }
-
-@_cdecl("work42_widget_main")
-public func work42_widget_main() -> UnsafeMutableRawPointer {
-    nonisolated(unsafe) var result: UnsafeMutableRawPointer!
-    MainActor.assumeIsolated {
-        result = WidgetEntryPoint.register(JiraWidget())
-    }
-    return result
 }
