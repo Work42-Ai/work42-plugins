@@ -572,7 +572,8 @@ func testWidgetLayout() {
         let yaml = (try? String(contentsOf: folder.appendingPathComponent("widget.yaml"), encoding: .utf8)) ?? ""
         let lines = Set(yaml.components(separatedBy: "\n"))
         check(lines.contains("id: \(product.widgetId)") && lines.contains("title: \(product.title)"), "\(product.widgetId): widget.yaml keeps the id and title")
-        check(lines.contains("mcps: []") && lines.contains("skills: [firebase-\(product.id), firebase-setup]"), "\(product.widgetId): widget.yaml declares no MCPs and its product and setup skills")
+        check(lines.contains("mcps: []") && lines.contains("skills: [using-firebase, firebase-\(product.id), firebase-setup]"),
+              "\(product.widgetId): widget.yaml declares no MCPs, the index, its product and the setup skills")
         check(lines.contains { $0.hasPrefix("description: ") && $0.count > 40 }, "\(product.widgetId): widget.yaml has a description")
     }
     // The extension's @main registers every product under its widget id, and nothing is a dylib any more.
@@ -715,7 +716,8 @@ func testManifest() {
     check(fields["sdk_version"] == "3.8.0" && fields["sdk_abi"] == nil, "SDK 3.8.0, no sdk_abi")
     check(fields["runtime"] == "extension" && fields["extension_bundle_id"] == "com.work42.firebase.extension", "runtime extension with its bundle id")
     check(fields["requires"] == "[]", "requires nothing")
-    check(fields["global_skills"] == "using-firebase", "only the index skill is global")
+    // `work42 plugin package` refuses global_skills: the index skill is on every widget's widget.yaml instead.
+    check(fields["global_skills"] == nil && !yaml.contains("global_skills"), "no global_skills")
     // The sandboxed extension reads and writes the shared list (and nothing else on disk); the shell is only for the CLI.
     check(yaml.contains("file_access:\n  - path: ~/.work42/firebase\n    mode: read-write\n"), "file_access grants exactly ~/.work42/firebase, read-write")
     check(yaml.contains("permissions:\n  - name: run-commands\n    reason: ") && yaml.contains("firebase projects:list"), "run-commands is declared with a reason naming the command")

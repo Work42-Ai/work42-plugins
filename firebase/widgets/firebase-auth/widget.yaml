@@ -2,4 +2,4 @@ id: firebase-auth
 title: Firebase Authentication
 description: The Firebase Console's Authentication pages, one browser tab per project in the shared Firebase project list, signed in with the Browser widget's login.
 mcps: []
-skills: [firebase-auth, firebase-setup]
+skills: [using-firebase, firebase-auth, firebase-setup]

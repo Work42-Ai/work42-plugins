@@ -79,7 +79,7 @@ If the CLI is missing or signed out, the window says so and points at the `fireb
 
 | Skill | Scope |
 |---|---|
-| `using-firebase` | global index and the project-list contract |
+| `using-firebase` | index and the project-list contract (every Firebase widget's `widget.yaml` lists it; no global skills) |
 | `firebase-setup` | install the CLI, sign in, check the project list |
 | `firebase-auth` | `auth:export` / `auth:import`; everything else is Console or an Admin SDK |
 | `firebase-analytics` | the CLI has no analytics commands; Console, BigQuery export, Analytics Data API |
