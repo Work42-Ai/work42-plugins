@@ -7,6 +7,7 @@
 // the SDK — out of scope here, per this subtask's own description. Plain
 // themed markdown (`Markdown(_:).markdownTheme(.work42)`) reads the same
 // report content; only the segment-by-segment visual breakdown is absent.
+// Comments are anchored to the report's lines under the key `qa/report`.
 //
 // STORAGE: storageNamespace defaults to the widget's own slug ("qa"),
 // which is exactly the namespace this widget reads from — no override
@@ -72,7 +73,7 @@ private struct QAWidgetView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DT.s12) {
                 if let report = widget.report, !report.isEmpty {
-                    Work42MarkdownText(report)
+                    Work42MarkdownText(report, commentKey: "qa/report")
                 } else {
                     Text("No QA report yet")
                         .font(.system(size: DT.f13, weight: .semibold))

@@ -12,7 +12,7 @@ This is a like-for-like extraction, not a redesign — installing this
 plugin must leave every existing task session's behavior, gates, and
 widgets unchanged.
 
-## Runtime (1.1.0)
+## Runtime (1.1.x)
 
 The four widgets run in the plugin's own extension process (`runtime:
 extension`, SDK 3.9.0), with the same code as in process:
@@ -31,6 +31,10 @@ extension`, SDK 3.9.0), with the same code as in process:
   To-Do with `todo42 todos add`; the To-Dos feature is being removed, so the
   hook is gone and the plugin declares no `run-commands`.
 - The Subtasks header chip is a background agent in the extension, as before.
+- **QA** renders `qa/report` with `Work42MarkdownText(commentKey: "qa/report")`,
+  so its comments are anchored to the report's lines (1.1.1). Subtask
+  descriptions are `Work42MarkdownText` with no key: a selection there is a
+  comment on the Subtasks widget, with the excerpt quoted.
 
 Built and tested against the SDK by the repository's `Package.swift`
 (`Task42`, `Task42Tests`):

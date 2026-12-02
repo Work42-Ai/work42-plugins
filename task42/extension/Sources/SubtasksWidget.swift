@@ -301,11 +301,9 @@ private struct SubtasksWidgetView: View {
                             .foregroundStyle(.tertiary)
                             .italic()
                     } else {
-                        Text(trimmedDescription)
-                            .font(.system(size: DT.f11))
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
+                        // No commentKey: lines of one description would mean nothing to the agent, so a selection comments
+                        // on the Subtasks widget with the excerpt quoted.
+                        Work42MarkdownText(trimmedDescription)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

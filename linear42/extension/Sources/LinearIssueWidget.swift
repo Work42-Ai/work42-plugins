@@ -477,6 +477,8 @@ private struct LinearNoticeBar: View {
         HStack(spacing: DT.s8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
+            // Deliberately plain (the build lint warns here): one of two fixed setup messages, selectable only to copy its command.
+            // Nothing in it to comment on.
             Text(text)
                 .font(.system(size: DT.f11))
                 .textSelection(.enabled)
@@ -505,9 +507,8 @@ private struct LinearConfigNotice: View {
             Text("Create ~/.config/linear42/config.json:")
                 .font(.system(size: DT.f11))
                 .foregroundStyle(.secondary)
-            Text("{ \"workspace\": \"<linear.app workspace>\", \"default_team\": \"<TEAM KEY>\" }")
-                .font(.system(size: DT.f11, design: .monospaced))
-                .textSelection(.enabled)
+            CodePanel(title: "config.json", code: "{ \"workspace\": \"<linear.app workspace>\", \"default_team\": \"<TEAM KEY>\" }")
+                .frame(maxWidth: 480)
         }
         .multilineTextAlignment(.center)
         .padding(DT.s24)
