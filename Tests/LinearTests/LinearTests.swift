@@ -638,7 +638,7 @@ struct LinearManifestTests {
         #expect(yaml.contains("runtime: extension\n"))
         #expect(yaml.contains("extension_bundle_id: com.work42.linear42.extension\n"))
         #expect(yaml.contains("sdk_version: 3.9.0\n"))
-        #expect(yaml.contains("version: 1.1.0\n"))
+        #expect(yaml.contains("version: 1.1.1\n"))
         #expect(yaml.contains("file_access:\n  - path: ~/.config/linear42\n    mode: read\n"))
         #expect(yaml.contains("permissions:\n  - name: run-commands\n    reason: Runs the Linear CLI (linear)"))
         #expect(!yaml.contains("global_skills") && !yaml.contains("full-disk-access") && !yaml.contains("app_groups"))

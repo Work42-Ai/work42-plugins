@@ -281,7 +281,7 @@ struct Task42ExtensionTests {
     func manifest() throws {
         let yaml = try file("task42/plugin.yaml")
         #expect(yaml.contains("name: task42\n"))
-        #expect(yaml.contains("version: 1.1.0"))
+        #expect(yaml.contains("version: 1.1.1"))
         #expect(yaml.contains("sdk_version: 3.9.0"))
         #expect(yaml.contains("runtime: extension"))
         #expect(yaml.contains("extension_bundle_id: com.work42.task42.extension"))
