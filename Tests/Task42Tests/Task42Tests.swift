@@ -277,12 +277,12 @@ struct Task42ExtensionTests {
         #expect(afterDelete.subtasks.map(\.id) == ["s2"])
     }
 
-    @Test("the manifest is an extension on SDK 3.9.0 with the artifacts folder and no commands; the hook and dylib entry points are gone")
+    @Test("the manifest is an extension on SDK 4.0.0 with the artifacts folder and no commands; the hook and dylib entry points are gone")
     func manifest() throws {
         let yaml = try file("task42/plugin.yaml")
         #expect(yaml.contains("name: task42\n"))
         #expect(yaml.contains("version: 1.1.1"))
-        #expect(yaml.contains("sdk_version: 3.9.0"))
+        #expect(yaml.contains("sdk_version: 4.0.0"))
         #expect(yaml.contains("runtime: extension"))
         #expect(yaml.contains("extension_bundle_id: com.work42.task42.extension"))
         #expect(yaml.contains("  - path: ~/.work42/artifacts\n    mode: read-write"))

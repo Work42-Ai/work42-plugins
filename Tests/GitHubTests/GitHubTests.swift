@@ -183,12 +183,12 @@ struct GitHubExtensionTests {
         #expect(!github.isSamePage(URL(string: "https://github.com/work42-ai/work42/pull/8")!, as: URL(string: prURL)!))
     }
 
-    @Test("the manifest is an extension on SDK 3.9.0 with run-commands, the id is stable, and no dylib entry point is left")
+    @Test("the manifest is an extension on SDK 4.0.0 with run-commands, the id is stable, and no dylib entry point is left")
     func manifest() throws {
         let yaml = try file("github/plugin.yaml")
         #expect(yaml.contains("name: github\n"))
         #expect(yaml.contains("version: 1.2.0"))
-        #expect(yaml.contains("sdk_version: 3.9.0"))
+        #expect(yaml.contains("sdk_version: 4.0.0"))
         #expect(yaml.contains("runtime: extension"))
         #expect(yaml.contains("extension_bundle_id: com.work42.github.extension"))
         #expect(yaml.contains("- name: run-commands"))

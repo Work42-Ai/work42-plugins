@@ -286,3 +286,11 @@ as examples.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## SDK 4.0.0 migration
+
+The plugin manifests now target SDK 4.0.0. Rebuild each native extension with
+SDK 4.0.0 before packaging it; a 4.x host rejects binaries built with SDK 3.x.
+None of the plugins in this repository declares pill sizes. Meet42 and mail42
+are maintained in their separate repositories and need matching releases before
+the app’s built-in plugin pins can be updated.

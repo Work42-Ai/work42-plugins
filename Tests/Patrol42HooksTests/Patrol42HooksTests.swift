@@ -221,14 +221,14 @@ struct Patrol42HooksTests {
 
     // MARK: Manifest
 
-    @Test("plugin.yaml: extension runtime on SDK 3.8.0, run-commands declared, no dylib hook left")
+    @Test("plugin.yaml: extension runtime on SDK 4.0.0, run-commands declared, no dylib hook left")
     func manifest() throws {
         let plugin = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("patrol42")
         let yaml = try String(contentsOf: plugin.appendingPathComponent("plugin.yaml"), encoding: .utf8)
         #expect(yaml.contains("\nruntime: extension\n"))
-        #expect(yaml.contains("\nsdk_version: 3.8.0\n"))
+        #expect(yaml.contains("\nsdk_version: 4.0.0\n"))
         #expect(yaml.contains("\nversion: 1.1.0\n"))
         #expect(yaml.contains("extension_bundle_id: com.work42.patrol42.extension"))
         #expect(yaml.contains("- name: run-commands"))

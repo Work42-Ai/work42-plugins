@@ -9,7 +9,7 @@ description: >
   two widgets work together. Runs in its own extension process; Work42 draws
   both widgets' browsers, signed in with the Browser widget's login.
 author: work42
-sdk_version: 3.8.0
+sdk_version: 4.0.0
 runtime: extension
 extension_bundle_id: com.work42.jira.extension
 permissions:

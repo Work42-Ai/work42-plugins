@@ -714,7 +714,7 @@ func testManifest() {
     check(fields["name"] == "firebase" && fields["version"] == "0.4.0", "name and version 0.4.0 (\(fields["version"] ?? "none"))")
     // The widgets run in the plugin's extension and Work42 draws their browsers (`Work42HostBrowserWidget`, SDK 3.8.0);
     // SDK 3.9.0 carries `isSamePage` across the extension boundary.
-    check(fields["sdk_version"] == "3.9.0" && fields["sdk_abi"] == nil, "SDK 3.9.0, no sdk_abi")
+    check(fields["sdk_version"] == "4.0.0" && fields["sdk_abi"] == nil, "SDK 4.0.0, no sdk_abi")
     check(fields["runtime"] == "extension" && fields["extension_bundle_id"] == "com.work42.firebase.extension", "runtime extension with its bundle id")
     check(fields["requires"] == "[]", "requires nothing")
     // `work42 plugin package` refuses global_skills: the index skill is on every widget's widget.yaml instead.

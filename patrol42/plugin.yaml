@@ -12,7 +12,7 @@ description: >
   the plugin's own extension process. Reuses the github plugin's widget:github
   as the review surface.
 author: work42
-sdk_version: 3.8.0
+sdk_version: 4.0.0
 runtime: extension
 extension_bundle_id: com.work42.patrol42.extension
 permissions:
