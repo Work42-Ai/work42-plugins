@@ -16,7 +16,7 @@ description: >
   The widget runs in the plugin's own extension process; Work42 draws its browser
   (SDK 3.8.0). It needs no permissions and no file access.
 author: work42
-sdk_version: 3.8.0
+sdk_version: 4.0.0
 runtime: extension
 extension_bundle_id: com.work42.figma.extension
 requires: []

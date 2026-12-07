@@ -11,7 +11,7 @@ description: >
   cannot do for it. The widgets run in the plugin's own extension process; Work42 draws their browsers, signed in with
   the Browser widget's login, and a Console link of the same project and product stays in its tab (SDK 3.9.0).
 author: work42
-sdk_version: 3.9.0
+sdk_version: 4.0.0
 runtime: extension
 extension_bundle_id: com.work42.firebase.extension
 file_access:

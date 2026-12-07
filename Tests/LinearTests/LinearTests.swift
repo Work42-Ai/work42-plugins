@@ -632,12 +632,12 @@ struct LinearManifestTests {
         #expect(Linear42Config.defaultPath == home + "/.config/linear42/config.json")
     }
 
-    @Test("the manifest is an extension on SDK 3.9.0 with read access to the config and run-commands")
+    @Test("the manifest is an extension on SDK 4.0.0 with read access to the config and run-commands")
     func manifest() throws {
         let yaml = try file("linear42/plugin.yaml")
         #expect(yaml.contains("runtime: extension\n"))
         #expect(yaml.contains("extension_bundle_id: com.work42.linear42.extension\n"))
-        #expect(yaml.contains("sdk_version: 3.9.0\n"))
+        #expect(yaml.contains("sdk_version: 4.0.0\n"))
         #expect(yaml.contains("version: 1.1.1\n"))
         #expect(yaml.contains("file_access:\n  - path: ~/.config/linear42\n    mode: read\n"))
         #expect(yaml.contains("permissions:\n  - name: run-commands\n    reason: Runs the Linear CLI (linear)"))

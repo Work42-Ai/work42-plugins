@@ -146,11 +146,11 @@ struct JiraExtensionTests {
         #expect(jira.urlForTabID(jira.stableTabID(for: url.absoluteString)) == url.absoluteString)
     }
 
-    @Test("the manifest is an extension on SDK 3.8.0 with run-commands, and no dylib entry point is left")
+    @Test("the manifest is an extension on SDK 4.0.0 with run-commands, and no dylib entry point is left")
     func manifest() throws {
         let yaml = try file("jira/plugin.yaml")
         #expect(yaml.contains("version: 1.1.0"))
-        #expect(yaml.contains("sdk_version: 3.8.0"))
+        #expect(yaml.contains("sdk_version: 4.0.0"))
         #expect(yaml.contains("runtime: extension"))
         #expect(yaml.contains("extension_bundle_id: com.work42.jira.extension"))
         #expect(yaml.contains("- name: run-commands"))
