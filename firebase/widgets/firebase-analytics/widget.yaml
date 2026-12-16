@@ -1,5 +1,6 @@
 id: firebase-analytics
 title: Firebase Analytics
+icon: chart-bar
 description: The Firebase Console's Analytics pages, one browser tab per project in the shared Firebase project list, signed in with the Browser widget's login.
 mcps: []
 skills: [using-firebase, firebase-analytics, firebase-setup]
