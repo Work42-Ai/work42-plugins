@@ -785,7 +785,7 @@ final class GitHubPRWidget: Work42Widget, Work42HostBrowserWidget {
 
     let id = "github"
     let title = "GitHub PR"
-    let icon = "arrow.triangle.pull"
+    let icon = "git-pull-request"
     var iconImageData: Data? { githubMarkPNG }
 
     // The `enabledLayouts` allow-list was removed from the SDK in data-driven-

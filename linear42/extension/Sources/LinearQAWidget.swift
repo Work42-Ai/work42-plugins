@@ -26,7 +26,7 @@ final class LinearQAWidget: Work42Widget, Work42HostBrowserWidget {
 
     let id = "linear-qa"
     let title = "QA Report Document"
-    let icon = "checkmark.seal"
+    let icon = "badge-check"
     /// The Linear logo in the + Widget menu, the tab and the header; the symbol above is the fallback.
     var iconImageData: Data? { linearIconPNG }
     var storageNamespace: String? { "linear" }

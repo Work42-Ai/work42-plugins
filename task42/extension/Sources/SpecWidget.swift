@@ -38,7 +38,7 @@ final class SpecWidget: Work42Widget {
 
     let id = "spec"
     let title = "Spec"
-    let icon = "doc.text"
+    let icon = "file-text"
     var storageNamespace: String? { "plan" }
     var linkIntents: [WidgetLinkIntentSpec] { [] }
 

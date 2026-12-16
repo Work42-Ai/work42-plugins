@@ -111,7 +111,7 @@ final class FigmaWidget: Work42Widget, Work42HostBrowserWidget {
 
     let id = "figma"
     let title = "Figma"
-    let icon = "square.on.square.dashed"   // fallback; iconImageData is the brand mark
+    let icon = "copy"   // fallback; iconImageData is the brand mark
     var iconImageData: Data? { FigmaWidget.brandPNG }
 
     // The `enabledLayouts` allow-list was removed from the SDK in data-driven-

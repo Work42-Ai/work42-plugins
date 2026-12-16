@@ -26,7 +26,7 @@ final class LinearTestingWidget: Work42Widget, Work42HostBrowserWidget {
 
     let id = "linear-testing"
     let title = "Testing Plan Document"
-    let icon = "testtube.2"
+    let icon = "test-tubes"
     /// The Linear logo in the + Widget menu, the tab and the header; the symbol above is the fallback.
     var iconImageData: Data? { linearIconPNG }
     var storageNamespace: String? { "linear" }

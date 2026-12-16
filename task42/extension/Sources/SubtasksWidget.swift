@@ -50,7 +50,7 @@ final class SubtasksWidget: Work42Widget, Work42WidgetBackground {
 
     let id = "subtasks"
     let title = "Subtasks"
-    let icon = "checklist"
+    let icon = "list-checks"
     var storageNamespace: String? { "plan" }
     var linkIntents: [WidgetLinkIntentSpec] { [] }
 

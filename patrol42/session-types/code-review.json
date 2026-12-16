@@ -13,7 +13,7 @@
     "iosSimulator",
     "androidDevice"
   ],
-  "icon": "checkmark.shield",
+  "icon": "shield-check",
   "accent_hex": null,
   "fresh_per_session": false,
   "enforce_capability_gate": true,

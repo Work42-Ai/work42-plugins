@@ -12,7 +12,7 @@
     "iosSimulator",
     "androidDevice"
   ],
-  "icon": "square.on.square.dashed",
+  "icon": "copy",
   "enforce_capability_gate": true,
   "self_archives": false,
   "list_shape": "task",

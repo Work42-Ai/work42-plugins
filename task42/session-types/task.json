@@ -17,7 +17,7 @@
     "iosSimulator",
     "androidDevice"
   ],
-  "icon": "checklist",
+  "icon": "list-checks",
   "enforce_capability_gate": true,
   "self_archives": false,
   "list_shape": "task",

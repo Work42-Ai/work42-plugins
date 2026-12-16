@@ -197,7 +197,7 @@ final class GitHubPRsWidget: Work42Widget, Work42HostBrowserWidget {
 
     let id = "github-prs"
     let title = "GitHub PRs"
-    let icon = "arrow.triangle.pull"
+    let icon = "git-pull-request"
     var iconImageData: Data? { GitHubPRsReviewAgent.githubMarkPNG }
 
     /// This dashboard starts review sessions but is not a link destination.

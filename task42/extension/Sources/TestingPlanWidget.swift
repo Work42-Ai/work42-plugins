@@ -29,7 +29,7 @@ final class TestingPlanWidget: Work42Widget {
 
     let id = "testing-plan"
     let title = "Testing Plan"
-    let icon = "list.bullet.rectangle"
+    let icon = "list-todo"
     var storageNamespace: String? { "plan" }
     var linkIntents: [WidgetLinkIntentSpec] { [] }
 

@@ -27,7 +27,7 @@ final class QAWidget: Work42Widget {
 
     let id = "qa"
     let title = "QA"
-    let icon = "testtube.2"
+    let icon = "test-tubes"
     var linkIntents: [WidgetLinkIntentSpec] { [] }
 
     // MARK: - Observed state

@@ -38,7 +38,7 @@ final class LinearMyIssuesWidget: Work42Widget, Work42HostBrowserWidget {
 
     let id = "linear-my-issues"
     let title = "My Linear Issues"
-    let icon = "list.bullet.rectangle"
+    let icon = "list-todo"
     /// The Linear logo in the + Widget menu, the tab and the header; the symbol above is the fallback.
     var iconImageData: Data? { linearIconPNG }
 
