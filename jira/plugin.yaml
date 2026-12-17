@@ -20,3 +20,4 @@ icon_image: media/icon.svg
 media:
   - path: media/overview.svg
     caption: jira in Work42
+license: MIT

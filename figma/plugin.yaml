@@ -24,3 +24,4 @@ icon_image: media/icon.svg
 media:
   - path: media/overview.svg
     caption: figma in Work42
+license: MIT

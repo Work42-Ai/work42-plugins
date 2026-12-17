@@ -23,3 +23,4 @@ icon_image: media/icon.svg
 media:
   - path: media/overview.svg
     caption: patrol42 in Work42
+license: MIT

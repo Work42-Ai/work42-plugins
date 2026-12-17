@@ -22,3 +22,4 @@ icon_image: media/icon.svg
 media:
   - path: media/overview.svg
     caption: github in Work42
+license: MIT
