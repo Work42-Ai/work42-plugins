@@ -1,6 +1,6 @@
 manifest_version: 2
 name: task42
-version: 1.1.5
+version: 1.1.6
 description: >
   The built-in Task session, extracted into a first-party plugin. Provides
   the task42 workflow (Planning -> In-Progress -> Testing -> Human Review ->
@@ -17,3 +17,7 @@ file_access:
   - path: ~/.work42/artifacts
     mode: read-write
 requires: [github]
+icon_image: media/icon.svg
+media:
+  - path: media/overview.svg
+    caption: task42 in Work42

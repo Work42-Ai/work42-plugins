@@ -1,6 +1,6 @@
 manifest_version: 2
 name: jira
-version: 1.1.5
+version: 1.1.6
 description: >
   Jira integration for Work42. Provides the Jira issue browser widget
   (renders the issue linked to the current session) and the jira-my-issues
@@ -16,3 +16,7 @@ permissions:
   - name: run-commands
     reason: Runs Atlassian's Jira CLI (acli), when it is installed, to show issue status and labels, name sessions after the issue and count your open issues.
 requires: []
+icon_image: media/icon.svg
+media:
+  - path: media/overview.svg
+    caption: jira in Work42

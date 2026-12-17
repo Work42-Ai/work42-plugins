@@ -1,6 +1,6 @@
 manifest_version: 2
 name: firebase
-version: 0.4.5
+version: 0.4.6
 description: >
   Firebase Console widgets for Work42: Authentication, Analytics, Firestore and Crashlytics, each its own
   widget with its official Firebase icon, showing that product's live Console pages with one browser tab per
@@ -21,3 +21,7 @@ permissions:
   - name: run-commands
     reason: Runs the Firebase CLI (firebase projects:list) when you open the Projects window, to list the projects you can choose.
 requires: []
+icon_image: media/icon.svg
+media:
+  - path: media/overview.svg
+    caption: firebase in Work42

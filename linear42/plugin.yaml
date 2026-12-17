@@ -1,6 +1,6 @@
 manifest_version: 2
 name: linear42
-version: 1.1.5
+version: 1.1.6
 description: >
   The Linear-native task lifecycle, replacing task42. Provides the linear42
   workflow (Planning -> In-Progress -> Testing -> Human Review -> Done) with
@@ -26,3 +26,7 @@ permissions:
   - name: run-commands
     reason: Runs the Linear CLI (linear), signed in, to read the session's issues each poll (state, sub-issues, comments), move an issue to the state its session's stage maps to, post the plan approval and revoke comments, and look up an issue's title and branch when you start a Linear session.
 requires: [github, figma]
+icon_image: media/icon.svg
+media:
+  - path: media/overview.svg
+    caption: linear42 in Work42

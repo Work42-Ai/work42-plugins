@@ -1,6 +1,6 @@
 manifest_version: 2
 name: figma
-version: 1.1.5
+version: 1.1.6
 description: >
   Figma integration for Work42. Provides the Figma file browser widget (one tab
   per attached figma.com link, sharing the "browser" cookie jar) plus a
@@ -20,3 +20,7 @@ sdk_version: 4.0.0
 runtime: extension
 extension_bundle_id: com.work42.figma.extension
 requires: []
+icon_image: media/icon.svg
+media:
+  - path: media/overview.svg
+    caption: figma in Work42

@@ -1,6 +1,6 @@
 manifest_version: 2
 name: github
-version: 1.2.5
+version: 1.2.6
 description: >
   GitHub integration for Work42. Provides the GitHub PR browser widget
   (one tab per attached PR, background watch loop, PR activity events) and the
@@ -18,3 +18,7 @@ permissions:
   - name: run-commands
     reason: Runs the GitHub CLI (gh), signed in, to watch attached pull requests (CI, reviews, comments), count the PRs waiting for your review, and find a PR's branch when you start a review; and git, to list the workspace's GitHub repositories.
 requires: []
+icon_image: media/icon.svg
+media:
+  - path: media/overview.svg
+    caption: github in Work42
